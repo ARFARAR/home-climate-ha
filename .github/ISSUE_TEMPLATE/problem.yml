@@ -1,0 +1,54 @@
+name: Problem
+description: A rule decides something you did not expect, or something does not work
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The attributes of `sensor.home_climate_status` usually say why a rule decided as it did, and the
+        [guide](https://github.com/ARFARAR/home-climate-ha/blob/main/docs/getting-started.md#15-when-something-does-not-work)
+        explains them.
+        **This page is public.** Please leave out what tells of your home: your address and coordinates, access
+        tokens, names of people. Names of rooms and devices, and the times you get up and go to bed, are in the
+        status and in the profile: change them if you do not want to publish them.
+  - type: input
+    id: version
+    attributes:
+      label: Version of Home Climate and of Home Assistant
+      description: Both are in Settings > Devices & services > Home Climate and in Settings > About.
+      placeholder: "0.1.0, Home Assistant 2026.12.3"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: For example "the bedroom is preheated from 05:30".
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened instead, and when
+      description: The time of day matters, most rules depend on it. Was the switch of the rule on?
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: Attributes of the status
+      description: From Developer tools > States, sensor.home_climate_status, as near to the moment as you can.
+      render: yaml
+    validations:
+      required: true
+  - type: textarea
+    id: profile
+    attributes:
+      label: Your profile
+      description: From the options of the integration. The part of the room or device in question is enough.
+      render: yaml
+  - type: textarea
+    id: log
+    attributes:
+      label: Lines of the log
+      description: From Settings > System > Logs, those that name home_climate.
+      render: text

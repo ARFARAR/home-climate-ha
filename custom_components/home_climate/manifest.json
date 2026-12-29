@@ -1,0 +1,15 @@
+{
+  "domain": "home_climate",
+  "name": "Home Climate",
+  "after_dependencies": ["weather"],
+  "codeowners": ["@ARFARAR"],
+  "config_flow": true,
+  "dependencies": ["persistent_notification"],
+  "documentation": "https://github.com/ARFARAR/home-climate-ha",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/ARFARAR/home-climate-ha/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

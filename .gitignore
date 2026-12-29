@@ -1,0 +1,11 @@
+# python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# a long-lived token and the rooms of a home, as the fit tool takes them
+*token*
+/rooms.json
+
+.DS_Store

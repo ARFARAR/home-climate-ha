@@ -1,0 +1,53 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Home Climate",
+        "description": "Decides the setpoints of rooms and floors, the water offset of a heat pump and the runs of a towel rail. After it is added, describe your house in its options. Nothing is commanded until you turn on the switch of a rule: until then its commands are only shown in the status sensor. Add it?"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Home Climate options",
+        "description": "Describe only what you have: a rule works only for the devices listed here. What is left out has no effect.",
+        "data": {
+          "profile": "Profile of the house"
+        },
+        "data_description": {
+          "profile": "YAML with the sections mode, schedule, rooms, floors, water, rail, weather, journal, switches and notify, described in the documentation of the integration. A setting is a value or an entity that holds it, as sensor.hall or weather.home#temperature. Always write times in quotes: \"23:00\", because YAML may read 23:00 as the number 1380."
+        }
+      }
+    },
+    "error": {
+      "bad_profile": "The profile cannot be used. {error}"
+    }
+  },
+  "exceptions": {
+    "bad_profile": {
+      "message": "The profile in the options cannot be used: {error}"
+    },
+    "episodes_not_read": {
+      "message": "The stored episodes could not be read; the reason is in the log."
+    },
+    "not_celsius": {
+      "message": "Home Climate works in °C only, and Home Assistant is set to °F. Change the unit system in the general settings of Home Assistant, then reload the integration."
+    },
+    "not_loaded": {
+      "message": "Home Climate is not loaded."
+    }
+  },
+  "services": {
+    "episodes": {
+      "name": "Get episodes",
+      "description": "Returns the journal of heating and cooling episodes: the open ones and the finished ones.",
+      "fields": {
+        "since": {
+          "name": "Since",
+          "description": "Only finished episodes that ended at or after this time. Without it all are returned."
+        }
+      }
+    }
+  }
+}
