@@ -43,6 +43,9 @@ WHOLE = "profile"  # names the profile itself in a message
 SECTIONS = ("mode", "schedule", "rooms", "floors", "water", "rail", "weather", "journal", "switches", "notify")
 MODES = types.MappingProxyType({"heating": Mode.HEATING, "cooling": Mode.COOLING})
 SWITCH_DOMAINS = ("input_boolean", "switch")  # both are `on` when they are on
+# What a room does with the model it learns: has none, only shows its plan, begins the preheat by it. No word here is
+# one that YAML may read as true or false.
+LEARNING = NO_LEARNING, SHADOW, CONTROL = "none", "shadow", "control"
 
 
 class ProfileError(ValueError):
@@ -88,7 +91,9 @@ class RoomProfile:
     panel: Entity  # the temperature the unit regulates by
     preheat: bool  # False: the night setpoint holds until day start
     facades: tuple[Facade, ...]
-    model: Model | None  # None for a room without a forecast
+    model: Model | None  # the numbers the user gave; None without them
+    learning: str = NO_LEARNING  # one of `LEARNING`
+    water: Entity | None = None  # the temperature of the water in the unit, for the learned model
 
 
 @dataclasses.dataclass(frozen=True)
@@ -191,8 +196,13 @@ class Profile:
 
     @property
     def forecast_rooms(self) -> dict[str, RoomProfile]:
-        """The rooms whose preheat is computed."""
-        return {name: room for name, room in self.rooms.items() if room.model is not None}
+        """The rooms whose preheat is computed, by the user's model or by a learned one."""
+        return {name: room for name, room in self.rooms.items() if room.model is not None} | self.learning_rooms
+
+    @property
+    def learning_rooms(self) -> dict[str, RoomProfile]:
+        """The rooms that learn a model of their own."""
+        return {name: room for name, room in self.rooms.items() if room.learning != NO_LEARNING}
 
     @property
     def conditions(self) -> dict[str, Entity]:
@@ -224,7 +234,7 @@ class Profile:
         """Everything a round reads, each entity once."""
         read = [*self.watched]
         for room in self.rooms.values():
-            read += room.panel, room.unit
+            read += room.panel, room.unit, room.water
         if self.floors is not None:
             for floor in self.floors.floors.values():
                 read += floor.unit, floor.probe
@@ -252,10 +262,9 @@ def parse_profile(data: Any) -> Profile:
         for section, value in (("mode", mode), ("schedule", schedule)):
             if value is None:
                 raise ProfileError(f"{section}: missing, the rooms need it")
-    if weather is None:
-        for name, room in rooms.items():
-            if room.model is not None:
-                raise ProfileError(f"rooms.{name}.forecast: needs the section weather")
+    computed = [*Profile(rooms=rooms).forecast_rooms]
+    if weather is None and computed:
+        raise ProfileError(f"rooms.{computed[0]}.forecast: needs the section weather")
     profile = Profile(
         mode=mode, schedule=schedule, rooms=rooms, weather=weather,
         floors=_read_floors(sections["floors"]) if "floors" in sections else None,
@@ -294,8 +303,9 @@ def _read_room(place, section):
     preheat = fields.get("preheat", True)
     if not isinstance(preheat, bool):
         raise ProfileError(f"{place}.preheat: {preheat!r} is neither true nor false")
-    facades, model = _read_forecast(f"{place}.forecast", fields["forecast"]) if "forecast" in fields else ((), None)
-    if model is not None:
+    forecast = {"facades": (), "model": None}
+    if "forecast" in fields:
+        forecast = _read_forecast(f"{place}.forecast", fields["forecast"])
         for needed in ("air", "heat_day"):
             if needed not in fields:
                 raise ProfileError(f"{place}.forecast: needs {needed} of the room")
@@ -303,26 +313,34 @@ def _read_room(place, section):
         unit=unit, heat_day=heat_day, heat_night=setpoints.get("heat_night", heat_day), cool=setpoints.get("cool"),
         air=_optional_entity(place, fields, "air"),
         panel=_optional_entity(place, fields, "panel") or Entity(unit, "current_temperature"),
-        preheat=preheat, facades=facades, model=model)
+        preheat=preheat, **forecast)
 
 
 def _read_forecast(place, section):
-    """The facades and the model of a room; the sun needs a facade to fall on."""
-    fields = _fields(place, section, required=("model",), optional=("facades",))
-    at = f"{place}.model"
-    numbers = _fields(at, fields["model"], required=("loss", "heat"), optional=("sun", "base"))
-    model = Model(
-        loss=_coefficient(f"{at}.loss", numbers["loss"], above=0),
-        heat=_coefficient(f"{at}.heat", numbers["heat"], above=0),
-        sun=_coefficient(f"{at}.sun", numbers.get("sun", 0.0), least=0),
-        base=_coefficient(f"{at}.base", numbers.get("base", 0.0)), error=NOT_FITTED)
+    """The fields of a room that tell how its preheat is computed; the sun of a model needs a facade to fall on."""
+    fields = _fields(place, section, optional=("model", "facades", "learning", "water"))
+    learning = fields.get("learning", SHADOW)
+    if learning not in LEARNING:
+        raise ProfileError(f"{place}.learning: {learning!r} is none of {', '.join(LEARNING)}")
+    model = _read_model(f"{place}.model", fields["model"]) if "model" in fields else None
+    if model is None and learning == NO_LEARNING:
+        raise ProfileError(f"{place}: missing model, a room that does not learn needs it")
     facades = tuple(_read_facade(f"{place}.facades", facade)
                     for facade in _list(f"{place}.facades", fields.get("facades", [])))
     if facades and not math.isclose(sum(facade.share for facade in facades), 1, abs_tol=SHARES_TOLERANCE):
         raise ProfileError(f"{place}.facades: the shares do not add up to 1")
-    if model.sun and not facades:
+    if model is not None and model.sun and not facades:
         raise ProfileError(f"{place}: missing facades, a model with sun needs them")
-    return facades, model
+    return {"facades": facades, "model": model, "learning": learning, "water": _optional_entity(place, fields, "water")}
+
+
+def _read_model(place, section):
+    numbers = _fields(place, section, required=("loss", "heat"), optional=("sun", "base"))
+    return Model(
+        loss=_coefficient(f"{place}.loss", numbers["loss"], above=0),
+        heat=_coefficient(f"{place}.heat", numbers["heat"], above=0),
+        sun=_coefficient(f"{place}.sun", numbers.get("sun", 0.0), least=0),
+        base=_coefficient(f"{place}.base", numbers.get("base", 0.0)), error=NOT_FITTED)
 
 
 def _read_facade(place, section):

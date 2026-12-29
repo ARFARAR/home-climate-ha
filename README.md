@@ -1,31 +1,67 @@
 # Home Climate for Home Assistant
 
-A Home Assistant integration that decides the setpoints of the heating and cooling you already have. It regulates a room by the air you feel instead of the thermometer in the unit, warms it up before you get up, and computes from the weather forecast when that has to begin. It also takes care of heated floors, the water temperature of a heat pump and a towel rail.
+**A draft of a climate control module, to be adapted to your own heating.** It is a Home Assistant integration whose aim is a stable temperature in every room, the one you set. For that it takes into account the air in the room, the weather and its forecast, the sun in your windows, the heat the room loses, and how strong and how slow your devices are. It needs the signals of your sensors, and it works best when you also let it control the devices that heat.
 
 It depends on no brand and no bus: any `climate` entity that takes a setpoint will do. One source of such entities is our integration for the HDL Buspro bus, [hdl-buspro-ha](https://github.com/ARFARAR/hdl-buspro-ha).
+
+[What it takes into account](#what-it-takes-into-account) · [What it needs from you](#what-it-needs-from-you) · [Install and set up](#install-and-set-up) · [Every setting](#every-key) · [Step-by-step guide](docs/getting-started.md) · [The method](docs/method.md)
 
 > [!WARNING]
 > **Early version: some parts have not been used by anybody yet.**
 >
 > - This release was rearranged for publication. It passes its automatic tests, but has not yet run in a real home; the version before it did, in one flat, for a few nights of one heating season.
 > - Cooling has been tried only in tests.
-> - The preheat by forecast needs numbers about your room that **you** give. With numbers from a single night, an early model missed by about 1 °C six hours ahead.
+> - The preheat by forecast needs numbers about your room. With numbers from a single night, an early model missed by about 1 °C six hours ahead.
+> - The model that learns these numbers by itself is new in 0.2 and has seen **simulated rooms only**. It shows what it would do and changes nothing until you allow it.
 > - The installation steps follow the documentation of Home Assistant and have not been walked through from start to end.
 >
 > Every rule is off until you switch it on. Watch for a day what it would do, then start with one room. Details: [What works](#what-works). Reports of what works and what does not are [welcome](https://github.com/ARFARAR/home-climate-ha/issues).
 
-## A starting point for your own home
+## What it takes into account
 
-This is not a finished product that knows your home. It is a base to build into your own smart home and to tune there.
+| Parameter | Where it comes from | What it is used for |
+|---|---|---|
+| Air temperature of the room | your sensor | whether the room needs heat or cold now; every forecast; learning |
+| Temperature the unit itself measures, its setpoint and its range | the `climate` entity | which setpoint makes the unit start or stop |
+| Wanted temperature by day and by night, and the hours of both | your settings | the target of every moment |
+| Heating or cooling season | your setting, or the mode of a heat pump | which setpoint of a room counts, whether it is preheated, and which window of the water. **Heated floors do not know the season: turn their switch off in summer** |
+| Outdoor temperature, now and for the hours ahead | the weather entity; for the present also your own sensor | how much heat the room will lose until morning |
+| Clouds, and the position of the sun | the weather entity; computed from the place and the time | how much sun there is |
+| Direction of the windows, and the share of glass on each side | your settings | the sun of this one room |
+| Heat loss of the room | learned, or your number | how fast it cools |
+| Strength of the unit | learned, or your number | how fast it warms the room |
+| Delay of the unit: a fan coil answers at once, a floor after hours | learned | how early to begin |
+| Heat stored in the walls | learned | the same |
+| Temperature of the water in the unit | your sensor, optional | the unit is stronger with warmer water |
+| Constant warmth of people and appliances | learned, or your number | the balance of the room |
+| Sudden fall of the air temperature, as with an open window | recognized by itself | such hours are not learned from |
+| Warming rate of a heated floor, and the hours of the cheap tariff | learned; your settings | when a floor has to start |
+| Humidity at the towel rail and in the hall | your sensors | whether the towel is still wet |
 
-- **It has to be trained on your data.** Every room loses heat, catches the sun and answers its heating in its own way. The numbers in the examples are invented; with them the forecast is wrong for you. Take yours from your own history: [by hand from one night](docs/getting-started.md#8-start-the-preheat-by-the-forecast), or [with the tool](docs/getting-started.md#9-let-the-tool-estimate-the-numbers) from a week or more.
-- **The more good sources it has, the better it can predict**, and the better the prediction, the better it can regulate heating and cooling. Good means: a sensor in the right place, that reports often, without gaps. One bad sensor does more harm than a missing one.
-- **What this version uses:** the air sensor of the room, the unit, the hourly weather forecast with clouds, the direction of the windows, an outdoor sensor for the present. The fit is started by you; only the warming rate of the floors is learned automatically.
-- **What it does not use yet:** the opening of valves, fan speeds, ventilation, the water temperature, the inertia of walls and units, the share of each device, and learning that goes on by itself. [The method](docs/method.md#6-every-device-by-itself) describes how to do it. So far it has been tried in simulations only, and it is where this project is going.
+The weather, the sun and the learned numbers decide **when the heating for the morning begins**. During the day a room is regulated by its air sensor and its target.
 
-**New to this? Start with the [step-by-step guide](docs/getting-started.md).** It leads from the entities you have to the first room under control. This page is the short reference.
+**Not used yet:** the opening of valves, fan speeds, ventilation, the share of each device where a room has several, and any forecast for cooling. [The method](docs/method.md#6-every-device-by-itself) describes how to do it. It is where this project is going.
 
-**Looking for the method and not for the software?** [How to keep a room at its temperature](docs/method.md): what acts on a room (weather, direction of the windows, sun, heat loss), how to measure it in yours, how to control by it, and how close one can get. It works with any devices. Every formula, with an example you can check, is in [ALGORITHMS.md](ALGORITHMS.md).
+## What it needs from you
+
+**Signals.** The more good sources it has, the better it can predict, and the better it can regulate. Good means: a sensor in the right place, that reports often, without gaps. One bad sensor does more harm than a missing one.
+
+| Signal | Needed? | Without it |
+|---|---|---|
+| a `climate` entity of the unit, with a setpoint in whole degrees | yes, for a room | the room cannot be controlled |
+| air temperature sensor in the room | strongly advised | the unit regulates by its own thermometer; no forecast, no learning |
+| `hvac_action` of the unit: whether it heats at this moment | for learning | nothing is learned |
+| weather entity with an hourly forecast | for the forecast and for learning | the preheat begins at a fixed hour, if you give one |
+| water temperature | optional | the unit counts as equally strong at all times |
+| outdoor temperature sensor | optional | the value of the weather entity is used |
+
+**Control of the devices, if you can.** It learns by watching, so it can begin while your present thermostat still does the work. But to *keep* the temperature it has to command the units: only then can it start them in time and correct the setpoint. Rooms, floors, water and towel rail each have a switch for that, and all of them are off at first. The switch of the rooms counts for every room you describe, so describe one at first.
+
+**Your own data.** Every room loses heat, catches the sun and answers its heating in its own way, so it has to be trained on yours. The numbers in the examples are invented; with them the forecast is wrong for you. There are three ways: let it [learn them by itself](docs/getting-started.md#let-it-learn-by-itself), estimate them [by hand from one night](docs/getting-started.md#8-start-the-preheat-by-the-forecast), or [with the tool](docs/getting-started.md#9-let-the-tool-estimate-the-numbers) from a week or more.
+
+**Patience.** The first lesson comes after six days of heating with data, the next ones every two days. New numbers are taken only if they predict two days they have not seen better than the old ones. [How that works](ALGORITHMS.md#17-the-model-that-learns-by-itself).
+
+**And adapting.** This is not a finished product that knows your home. It is a base to build into your own smart home and to tune there. How close it can keep a room to its temperature depends on your devices and sensors; [the method](docs/method.md) says what is realistic and how to measure it. Every formula, with an example you can check, is in [ALGORITHMS.md](ALGORITHMS.md).
 
 ## Before you start
 
@@ -40,6 +76,7 @@ This is not a finished product that knows your home. It is a base to build into 
 |---|---|---|---|
 | `rooms` | a `climate` entity with a setpoint; better with an air sensor | the setpoint, in whole degrees | heating: used daily in one flat. Cooling: simulated only |
 | preheat by forecast, a part of `rooms` | an air sensor, a weather entity with an hourly forecast, four numbers about the room | the beginning of the preheat | used in one flat for a few nights, with estimated numbers |
+| preheat by the learned model, a part of `rooms` | the same without the numbers, a unit that tells `hvac_action`, and six days of patience | the beginning of the preheat, only with `learning: control` | simulated only |
 | `floors` | a `climate` entity of a floor thermostat | on, off and the setpoint | used daily in one flat |
 | `water` | a `number` entity that shifts the leaving water of a heat pump | the shift | heating: used daily in one flat. Cooling: simulated only |
 | `rail` | a switched plug, a temperature and humidity sensor on the rail | the plug | used daily in one flat |
@@ -51,8 +88,8 @@ What you should know before you choose it:
 - A unit that is **off stays off**. Rooms get only setpoints: no power, no mode, no fan speed.
 - The outdoor temperature comes from the weather forecast. A sensor of your own can replace only the value of this moment.
 - The sun is computed from its position and the cloud cover. No irradiance sensor is used.
-- The numbers of a room are not adjusted automatically. [A tool](#the-numbers-of-a-room) estimates them from your history. Only the warming rate of the floors is learned.
-- The model has one warming rate for each room, although with a heat pump it depends on the temperature of the water.
+- The numbers you write in the profile are never changed. The learned model stands beside them, and the status shows both.
+- With your numbers a room has one warming rate, although with a heat pump it depends on the temperature of the water. The learned model knows the water, if you name the sensor.
 - For cooling there is a fixed window and no forecast.
 - We have not measured whether it saves energy or money, and promise nothing.
 
@@ -74,15 +111,61 @@ cold night  -6 to -11 °C    by forecast  04:15  22.0 °C            2.5
 
 The gain is comfort: ready in time on the cold night. On the mild one the heat is about the same.
 
-## Install
+## Install and set up
 
-Needs Home Assistant 2026.12 or newer, set to degrees Celsius. In a home set to °F it refuses to start.
+The short way. The [step-by-step guide](docs/getting-started.md) explains each step for beginners.
 
-**Marketplace** (built into Home Assistant, the successor of HACS): *Settings > Marketplace > Add from link*, enter `https://github.com/ARFARAR/home-climate-ha`, *Add*; open *Home Climate* in the list, *Install*; restart Home Assistant if it asks for it.
+**1. Check Home Assistant.** Version 2026.12 or newer, set to degrees Celsius; in a home set to °F the integration refuses to start. The time zone and the location of your home have to be right (*Settings > System > General*): the hours of the day and the position of the sun come from them.
 
-**By hand**: copy `custom_components/home_climate` into `config/custom_components`, restart Home Assistant.
+**2. Install the files**, in one of two ways:
 
-Then *Settings > Devices & services > Add integration > Home Climate*, and describe your home in its options.
+- **Marketplace** (built into Home Assistant, the successor of HACS): *Settings > Marketplace > Add from link*, enter `https://github.com/ARFARAR/home-climate-ha`, *Add*; open *Home Climate* in the list, *Install*; restart Home Assistant if it asks for it.
+- **By hand**: copy `custom_components/home_climate` into `config/custom_components`, restart Home Assistant.
+
+**3. Add the integration**: *Settings > Devices & services > Add integration > Home Climate*.
+
+**4. Find the names of your entities** in *Developer tools > States*: the unit (`climate.…`), the air sensor (`sensor.…`), the weather (`weather.…`) and, if you have it, the sensor of the water.
+
+**5. Describe one room.** Open the options of the integration and paste this into the field *Profile of the house*, with your names:
+
+```yaml
+mode: heating
+schedule:
+  night_start: "23:00"
+  day_start: "07:00"
+rooms:
+  bedroom:
+    unit: climate.bedroom
+    air: sensor.bedroom_air_temperature
+    heat_day: 22
+    heat_night: 19
+    forecast:
+      facades:
+        - {azimuth: 135, share: 1}
+      water: sensor.heat_pump_leaving_water
+      learning: shadow
+weather:
+  forecast: weather.home
+```
+
+| Setting | What to write |
+|---|---|
+| `mode` | `heating` or `cooling`, or the entity that shows the season |
+| `night_start`, `day_start` | when the night begins, and when the room has to be warm. In quotes |
+| `heat_day`, `heat_night` | the temperatures you want, in whole degrees |
+| `facades` | where the windows look, in degrees of a compass (90 east, 180 south, 270 west), and the share of the glass on that side. Leave it out if you do not know it |
+| `water` | leave it out if you have no such sensor |
+| `learning` | `shadow`: learn and only show the plan |
+
+If your floors, a heat pump or a towel rail should be controlled too, add them later: [every key](#every-key).
+
+**6. Watch for a day.** Nothing is commanded yet. `sensor.home_climate_status` shows in its attributes what each rule would do, and why.
+
+**7. Hand over the room.** Switch off every automation and schedule that sets the same unit, switch the unit on in heating, and turn on `switch.home_climate_rooms_control`. Give it two or three days, then add the next room.
+
+**8. Let it learn.** After six days with heating look at `forecast`, your room, `learned` in the status. When it says `learned` and its `start` was right for some mornings, write `learning: control`: from then on the learned model decides when the preheat begins. Until then this room has no preheat, unless you give a fixed `preheat_start` or your own numbers in `model`. A fixed `preheat_start` goes on counting, and the earlier of the two begins: take it out then, or keep a late one for the days without a forecast.
+
+To go back, turn the switch off. The unit keeps its last setpoint, and you or your old automation command it again. A floor, the shift of the water and the towel rail also stay as they are at that moment: **look whether one is still on, and switch it off yourself**.
 
 ### Safe by default
 
@@ -170,9 +253,11 @@ A **setting** is a number or a time, or the entity that holds it: `22`, `input_n
 | `panel` | the temperature the *unit* regulates by, if it is not its own | `current_temperature` of the unit |
 | `preheat` | `false`: the night setpoint holds until `day_start` | `true` |
 | `forecast` | computes when the preheat of this room begins; needs `air`, `heat_day` and `weather` | no computed start |
+| `learning` | `shadow`: learns and only shows its plan. `control`: a learned plan that passed its exam begins the preheat in place of the plan by `model`. `none`: does not learn | `shadow` |
+| `water` | a sensor of the temperature of the water in the room's unit, for the learned model | the unit counts as equally strong at all times |
 | `facades`: `azimuth`, `share` | where the windows look, in degrees of a compass (0 north, 90 east, 180 south), and the part of the room's glass there. The shares add up to 1 | needed if `sun` is above 0 |
-| `model`: `loss`, `heat`, `sun`, `base` | [the numbers of the room](#the-numbers-of-a-room) | `loss` and `heat` are needed, the others are 0 |
-| **`floors`** | heated floors by name, in its own `floors` | no such rule |
+| `model`: `loss`, `heat`, `sun`, `base` | [the numbers of the room](#the-numbers-of-a-room) | only the learned model makes a plan. In a `model`, `loss` and `heat` are needed, the others are 0; with `learning: none` the `model` is needed |
+| **`floors`** | heated floors by name, in its own `floors`. They heat in summer too: turn their switch off then | no such rule |
 | `cheap_start`, `cheap_end` | the only time floors are heated by this rule | needed |
 | `margin_minutes` | how long before the end a floor should be warm, 0 to 240 | needed |
 | `target` | whole °C at the end of the window, 5 to 35. **Mind what the floor covering stands** | needed |
@@ -207,6 +292,8 @@ python3 tools/climate_fit.py --url http://homeassistant.local:8123 --token-file 
 
 It only reads. It ends with a `model:` block for each room, or says why there is none. So far it has been proven on simulated rooms only.
 
+Or give no numbers and let the integration [learn by itself](docs/getting-started.md#let-it-learn-by-itself).
+
 ## What it creates
 
 | Entity | What it shows |
@@ -219,7 +306,7 @@ It only reads. It ends with a `model:` block for each room, or says why there is
 
 The last three exist for rooms with an `air` sensor.
 
-Useful in the attributes of the status: under `rooms`, `skipped` says why a room gets no decision; under `commands`, `executed` says whether a command was sent or only shown; under `forecast`, `start` is the computed start and `errors` tells how far the model was from what happened, 1, 3 and 6 hours ahead.
+Useful in the attributes of the status: under `rooms`, `skipped` says why a room gets no decision; under `commands`, `executed` says whether a command was sent or only shown; under `forecast`, `start` is the computed start, `errors` tells how far the model was from what happened, 1, 3 and 6 hours ahead, and `learned` holds the learned model: its state, its error and its plan.
 
 The action `home_climate.episodes` returns the journal: every time a room or a floor was brought to its target, with the conditions and the time it took. Try it in *Developer tools > Actions*:
 
@@ -239,10 +326,11 @@ Everything is computed in your Home Assistant. The integration opens no connecti
 
 - `climate`: what each device should be doing now. One pure function takes a picture of the home and returns commands.
 - `thermal`: the model of a room, its fit and its predictions. `forecast`: the sun, the preheat, the check against the past.
+- `inertia`: the model with walls and a slow unit, how it learns, and its exam.
 - `episodes`: the journal. `profile`: reads the profile.
 - The other files of `custom_components/home_climate` are the Home Assistant shell. It decides nothing.
 
-The five folders are pure: no network, no clock, no Home Assistant. The tests need only Python:
+These folders are pure: no network, no clock, no Home Assistant. The tests need only Python:
 
 ```
 python3 -m unittest

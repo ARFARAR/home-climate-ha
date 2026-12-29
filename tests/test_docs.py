@@ -140,7 +140,7 @@ class ExamplesTest(unittest.TestCase):
 
     @unittest.skipIf(yaml is None, "needs PyYAML, which comes with Home Assistant")
     def test_every_profile_is_accepted_and_every_automation_is_one(self):
-        whole = yaml.safe_load(blocks(README, "yaml")[0])
+        whole = yaml.safe_load(blocks(README, "yaml")[1])  # the first is the one room to begin with
         self.assertEqual(profile.parse_profile(whole).rules, RULES)
         seen = 0
         for document in DOCUMENTS:

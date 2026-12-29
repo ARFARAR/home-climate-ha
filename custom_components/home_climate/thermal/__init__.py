@@ -113,10 +113,10 @@ def _least_squares(columns, targets):
     units = [[value / scale for value in column] for column, scale in zip(columns, scales)]
     matrix = [[sum(a * b for a, b in zip(left, right)) for right in units] for left in units]
     vector = [sum(a * b for a, b in zip(column, targets)) for column in units]
-    return [value / scale for value, scale in zip(_solve(matrix, vector), scales)]
+    return [value / scale for value, scale in zip(solve(matrix, vector), scales)]
 
 
-def _solve(matrix, vector):
+def solve(matrix, vector):
     """Gaussian elimination with partial pivoting; NotEnoughData when the system is singular."""
     rows = [row + [value] for row, value in zip(matrix, vector)]
     size = len(rows)

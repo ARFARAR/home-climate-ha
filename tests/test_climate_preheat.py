@@ -15,14 +15,16 @@ SETTINGS = Settings(night_start=NIGHT_START, day_start=DAY_START, preheat_start=
                     precool_start=PRECOOL_START, preheat_boost=BOOST, precool_boost=PRECOOL_BOOST)
 
 
-def room(computed=None, preheat=True):
+def room(computed=None, preheat=True, waits=False):
     return Room(heat_day=HEAT_DAY, heat_night=HEAT_NIGHT, cool=COOL, preheat=preheat, air=None, panel=21.0,
-                unit=Unit(setpoint=HEAT_NIGHT, low=16, high=26), preheat_start=computed)
+                unit=Unit(setpoint=HEAT_NIGHT, low=16, high=26), preheat_start=computed, preheat_waits=waits)
 
 
-def decided(time, computed=None, memory=Memory(), day=MORNING, mode=Mode.HEATING, preheat=True, settings=SETTINGS):
+def decided(time, computed=None, memory=Memory(), day=MORNING, mode=Mode.HEATING, preheat=True, settings=SETTINGS,
+            waits=False):
     now = datetime.datetime.combine(day, time)
-    return decide(Snapshot(now=now, mode=mode, settings=settings, rooms={"bedroom": room(computed, preheat)}), memory)
+    rooms = {"bedroom": room(computed, preheat, waits)}
+    return decide(Snapshot(now=now, mode=mode, settings=settings, rooms=rooms), memory)
 
 
 def target(*args, **kwargs):
@@ -104,6 +106,17 @@ class PreheatLastsTest(unittest.TestCase):
     def test_a_start_that_is_gone_does_not_end_it(self):
         self.assertEqual(target(T(4, 5), None, self.begun()), HEAT_DAY)
         self.assertEqual(target(T(5, 29), None, self.begun()), HEAT_DAY)
+
+    def test_only_a_plan_that_says_there_is_time_puts_it_off(self):
+        put_off = decided(T(4, 5), T(5, 0), self.begun(), waits=True)
+        self.assertEqual(put_off.report["bedroom"].target, HEAT_NIGHT)
+        self.assertEqual(target(T(4, 10), T(5, 0), put_off.memory), HEAT_NIGHT)
+        self.assertEqual(target(T(5, 0), T(5, 0), put_off.memory), HEAT_DAY)
+        self.assertEqual(target(T(4, 5), None, self.begun(), waits=True), HEAT_NIGHT)
+
+    def test_nothing_puts_off_the_users_window(self):
+        self.assertEqual(target(T(5, 30), None, self.begun(), waits=True), CHARGED)
+        self.assertEqual(target(T(5, 45), T(6, 30), self.begun(), waits=True), CHARGED)
 
     def test_without_the_memory_the_same_snapshot_is_still_night(self):
         self.assertEqual(target(T(4, 5), T(5, 0)), HEAT_NIGHT)
