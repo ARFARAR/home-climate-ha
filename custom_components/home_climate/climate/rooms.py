@@ -64,7 +64,7 @@ def _skipped(mode, target, unit):
 def _preheat_until(snapshot, room, memory):
     """The day start that ends the preheat that is on now, None when none is."""
     now, day_start = snapshot.now, snapshot.settings.day_start
-    begun = memory.preheat_until is not None and memory.preheat_until > now
+    begun = memory.preheat_until is not None and memory.preheat_until > now and not room.preheat_waits
     # Both windows end at day start, so being in either is being in the longer one.
     due = any(start is not None and inside(start, day_start, now.time())
               for start in (snapshot.settings.preheat_start, room.preheat_start))

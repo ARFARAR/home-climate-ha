@@ -41,10 +41,10 @@ So the method is to **know what will act on the room and to act before it does**
 | **Clouds** | how much of the sun arrives | weather forecast | forecast |
 | **Glass, blinds, balconies** | how much of that gets inside | seen in the history of sunny days | together in `sun`; blinds and shade are not known to it |
 | **Heating or cooling unit** | how fast it changes the room, [each device by itself](#6-every-device-by-itself) | from an hour of heating | one `heat` for the room; nothing yet for cooling |
-| **Delay of the unit** | an air unit answers in minutes, a radiator in half an hour, a floor in hours | seen in the history | only for floors, through their learned rate |
+| **Delay of the unit** | an air unit answers in minutes, a radiator in half an hour, a floor in hours | seen in the history | learned, in the second model |
 | **People, computers, cooking, neighbours** | a small steady gain, with peaks | what is left over | the steady part in `base` |
-| **Walls and furniture** | store heat and give it back for hours | seen in the history | not separate: one number stands for air and walls |
-| **Wind, open windows, doors** | sudden losses | a window sensor | not in the model; an automation can switch the unit off |
+| **Walls and furniture** | store heat and give it back for hours | seen in the history | learned, in the second model; the first has one number for air and walls |
+| **Wind, open windows, doors** | sudden losses | a window sensor | not in the model; learning leaves out hours in which the air falls suddenly; an automation can switch the unit off |
 | **Price of electricity** | when heat should be stored | your contract | windows on the clock and boosts you choose |
 | **Humidity** | limits how cold water and surfaces may get in summer | a humidity sensor | only for the towel rail |
 
@@ -130,7 +130,7 @@ Two things we learned in simulations, before writing any of it into the integrat
 - **What is unexplained must fade.** If $d$ is kept constant for the hours ahead, the finer model predicts six hours worse than the simple one. If it fades within about an hour, it predicts clearly better.
 - **Do not guess these numbers.** With guessed values the finer model was worse than the simple one. It needs a fit to your history.
 
-**Home Climate does not have this model yet**; it computes with one lump, and [the limits of that are listed](../ALGORITHMS.md#5-the-thermal-model-of-a-room).
+**Home Climate has both since version 0.2**: one lump with the numbers you give, and [a model with walls and a slow unit](../ALGORITHMS.md#17-the-model-that-learns-by-itself) that learns its own. The second has been tried in simulations only. There it was much better for radiators and floors, and no better for fan coils.
 
 **The numbers belong to a season.** Warmer water in the radiators raises `heat`; leaves on the trees lower `sun`. Repeat the measurement when the season changes.
 
@@ -138,7 +138,7 @@ Two things we learned in simulations, before writing any of it into the integrat
 
 One number `heat` is enough for a room with one unit. Many rooms have more: a fan coil, a radiator with a valve, a warm floor, ventilation, a window. If each has its own numbers, you can say **what each of them adds to the temperature right now**, how fast it answers, and which one to use.
 
-> This section describes the method. It has been tried on simulated rooms only, and **Home Climate does not do it yet**: it knows one unit for each room.
+> This section describes the method. It has been tried on simulated rooms only. **Home Climate knows one unit for each room**; it learns by itself since version 0.2, but it does not tell several devices apart yet.
 
 ### What each device does
 
@@ -196,6 +196,8 @@ The numbers change: leaves fall, a filter fills with dust, the water gets warmer
 4. **Keep the numbers inside what is physically possible**, and keep the last good set to return to.
 5. **Watch the error of the predictions.** If it jumps and stays high, something in the home has changed. Look at which number moves when the fit catches up: that is the device to look at.
 6. **Learning changes the numbers, never the limits.** The highest temperature of a floor, the frost protection and the dew point are not for an algorithm to learn.
+
+Home Climate does steps 1 to 4 and 6 for the one unit of a room, [with these numbers](../ALGORITHMS.md#the-exam). Watching the devices, step 5, is still yours.
 
 In our simulations the predictions were useful after three days and improved slowly for about two weeks; after that there was little left to learn. "Better every day" is therefore true for the beginning. Later the gain is that the numbers stay right. When we made a fan coil 40 % weaker in the middle of the simulation, the error jumped, and within two weeks the fit had found the new strength, without being told what had happened.
 

@@ -69,7 +69,7 @@ Every device in Home Assistant has names such as `climate.bedroom`. The integrat
    | `temperature` | the setpoint. Missing? The unit may be off: switch it on and look again |
    | `current_temperature` | what the unit itself measures. Missing? Then you need `panel` in the profile, see the [README](../README.md#every-key) |
    | `min_temp`, `max_temp` | the range. The integration never leaves it |
-   | `hvac_action` | `heating`, `idle` and so on. Without it the check of the forecast stays empty; everything else works |
+   | `hvac_action` | `heating`, `idle` and so on. Without it the check of the forecast stays empty and [nothing is learned](#let-it-learn-by-itself); everything else works |
 
 3. Find your air sensor the same way: it begins with `sensor.`, and its state is a number.
 4. Find your weather: it begins with `weather.`.
@@ -262,7 +262,7 @@ bedroom:
     "6": {mean_abs: 0.7, bias: 0.4, count: 168}
 ```
 
-The start is computed anew every five minutes and moves with the weather. Once the preheat has begun, it goes on until `day_start`.
+The start is computed anew every five minutes and moves with the weather. Once the preheat has begun, it goes on until `day_start`. Only a learned model that may control puts it off again, when there is at least half an hour to spare.
 
 **Trust it as far as its errors are small.** `errors` compares the model with what really happened in the last two days: 1, 3 and 6 hours ahead. `mean_abs` is how far off it was, `bias` in which direction, `count` how often it could be checked. In the flat this was made for, numbers from a single night missed by about 1 °C six hours ahead. That can move the start by most of an hour.
 
@@ -350,7 +350,45 @@ rooms:
 
 **What leaves your home.** The tool asks Open-Meteo.com for the weather of these days. It sends your coordinates rounded to two decimals, about a kilometre, the directions of the windows and the number of days. The free service is for non-commercial use; look at its [terms](https://open-meteo.com/en/terms). Weather data by Open-Meteo.com, CC BY 4.0. If you do not want that, stay with the estimate by hand.
 
-The numbers are never changed automatically. Repeat this when the seasons change or when you change something: new windows, another fan speed, another water temperature.
+### Let it learn by itself
+
+The integration can also find the numbers without you. It has a second, finer model that knows two things the four numbers cannot say: the walls store heat, and a radiator or a floor answers late. **It is new and has been tried in simulated rooms only.** So at first it only shows what it would do.
+
+You need the air sensor, the `weather` section, and a unit that tells `hvac_action` in its attributes. This is all, the `model` is optional:
+
+```yaml
+rooms:
+  bedroom:
+    unit: climate.bedroom
+    air: sensor.bedroom_air_temperature
+    heat_day: 22
+    heat_night: 19
+    forecast:
+      facades:
+        - {azimuth: 135, share: 1}
+      water: sensor.heat_pump_leaving_water
+      learning: shadow
+weather:
+  forecast: weather.home
+```
+
+Leave out `water` if you have no such sensor, and `facades` if you do not know them; the facades matter for a sunny room, the water where it is not always equally warm. If you add the water later, the room has to collect about five days with it first. Then wait. In the status, under `forecast` and the name of the room, look at `learned`:
+
+| You see | It means |
+|---|---|
+| `state: collecting` | it needs six days with heating, or something is missing: read `reason` |
+| `state: learned` | it passed its exam. `error` is how far it was off on the newest two days, six hours ahead; `rival` is the same for the numbers you gave |
+| `state: not usable` | it is off by more than 0.5 °C, or your own numbers are better or could not be checked, or the last lesson is more than a week old. `reason` and an empty `rival` tell which. It tries again every two days |
+| `used` | whether its plan begins the preheat |
+| `window_open: true` | the air fell too fast: this hour teaches nothing |
+
+Compare its `start` with yours for some mornings, and with what you feel. If it is right more often, write `learning: control`. If you then do not like it, write `shadow` again; what it has learned stays.
+
+It learns only in the heating season, and only the beginning of the preheat depends on it. It never changes a setpoint, a limit or a switch.
+
+### When the seasons change
+
+The numbers **you** wrote are never changed automatically. Repeat this when the seasons change or when you change something: new windows, another fan speed, another water temperature.
 
 ## 10. Heated floors
 

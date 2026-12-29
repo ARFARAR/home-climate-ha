@@ -24,11 +24,13 @@ Every section carries a mark:
 14. [The towel rail](#14-the-towel-rail)
 15. [The journal of episodes](#15-the-journal-of-episodes)
 16. [When something is missing](#16-when-something-is-missing)
-17. [What is not done, and why](#17-what-is-not-done-and-why)
+17. [The model that learns by itself](#17-the-model-that-learns-by-itself)
+18. [What is not done, and why](#18-what-is-not-done-and-why)
 
 The examples are Python as you would type it into its console, with the answers of the code below each line. They are run with the tests of the project, so they cannot differ from what the code does. All houses are invented. They share these lines:
 
 ```python
+>>> import dataclasses
 >>> import datetime
 >>> import math
 >>> from home_climate.climate import *
@@ -83,7 +85,7 @@ Heating:
 
 The lower line wins. The two preheats have different aims. The computed start ([section 8](#8-the-latest-start-of-a-preheat)) is there to have the room at its day setpoint in time, so it never asks for more. The boost inside your own window is extra heat you decided to store, for example at a cheap night tariff, so it is never taken earlier than you said.
 
-A preheat that has begun lasts until day start, even if a later forecast says that it could have waited: a unit that starts and stops all night helps nobody.
+A preheat that has begun lasts until day start, even if a later forecast says that it could have waited: a unit that starts and stops all night helps nobody. The one exception is a [learned model](#17-the-model-that-learns-by-itself) that may control: it puts a preheat off when there is at least half an hour to spare.
 
 Cooling: `cool`, plus the (negative) `precool_boost` from `precool_start` to `day_start`. Nothing here is computed from the forecast.
 
@@ -207,7 +209,7 @@ Limits, all of them real:
 - Air warms in minutes, walls in hours. One lump knows only the mean of both, so the first half hour of a preheat goes faster than the model says, and the last goes slower.
 - `heat` is one number. With a heat pump it depends on the water temperature, and that on the weather.
 - Wind, open windows and doors, and a neighbour who goes on holiday are not in it.
-- The numbers are yours to give. **Nothing changes them automatically.**
+- The numbers are yours to give, and nothing changes them. A finer model that learns its own stands beside this one: [section 17](#17-the-model-that-learns-by-itself).
 
 ## 6. Fitting the model to history
 
@@ -460,7 +462,7 @@ A floor is slow and often on a cheap tariff at night. It should be warm at the *
 r' = \tfrac{1}{2}\,r + \tfrac{1}{2}\,\frac{T_1 - T_0}{t}
 ```
 
-rounded to 0.1 and kept between 0.5 and 10. So one odd night moves it only halfway. This is the only number the integration learns by itself.
+rounded to 0.1 and kept between 0.5 and 10. So one odd night moves it only halfway. The numbers of a room are learned in another way: [section 17](#17-the-model-that-learns-by-itself).
 
 ```python
 >>> FloorTuning()
@@ -612,7 +614,7 @@ A gap in the data neither opens nor ends one. The episode keeps when and where i
 
 ```
 
-The action `home_climate.episodes` returns them. They are meant for learning how fast each room warms under which conditions. **That learning is not written yet**: apart from the rate of the floors, nothing uses what is collected.
+The action `home_climate.episodes` returns them. They are for you, to see how fast each room warms under which conditions. The learning of [section 17](#17-the-model-that-learns-by-itself) does not use them: it keeps its own record of every five minutes.
 
 ## 16. When something is missing
 
@@ -640,11 +642,129 @@ The bedroom without its air sensor, and without its unit:
 
 ```
 
-## 17. What is not done, and why
+## 17. The model that learns by itself
+
+**simulated only**
+
+The model of [section 5](#5-the-thermal-model-of-a-room) is one lump: warm the room, and all of it is warm. That fits a quick unit. With a radiator or a warm floor it starts hours too early, because the walls and the unit itself have to be warmed too, and later give that heat back. This section is about a finer model, and about how its numbers are found without you.
+
+### The room
+
+Two temperatures, the air $T$ and the walls $T_m$, and the heat $e$ that really leaves the unit, from 0 to 1. With $u$ what the unit is asked for:
+
+```math
+\frac{de}{dt} = \frac{u - e}{\text{lag}} \qquad\qquad q = \text{heat}\cdot e\cdot\frac{T_{water} - T}{20}
+```
+
+```math
+\frac{dT}{dt} = \text{exchange}\,(T_m - T) + \text{loss}\,(T_{out} - T) + 0.8\,q + \text{sun}\cdot G + \text{base} + d
+```
+
+```math
+\frac{dT_m}{dt} = \text{ratio}\,\bigl(\text{exchange}\,(T - T_m) + 0.2\,q + \text{sun}\cdot G\bigr)
+```
+
+| Symbol | Unit | Meaning |
+|---|---|---|
+| exchange | 1/h | how fast air and walls come together |
+| ratio | – | the heat the air stores as a share of what the walls store |
+| lag | h | the delay of the unit |
+| heat | °C/h | the unit at full heat; with a water sensor: at water 20 °C warmer than the air. Without one the last factor of $q$ is 1 |
+| loss, sun, base | as in [section 5](#5-the-thermal-model-of-a-room) | |
+| $d$ | °C/h | what nobody told the model: guests, cooking, a door. It fades within about an hour |
+
+It is computed in steps of five minutes. A radiator that heats for two hours and is then switched off:
+
+```python
+>>> from home_climate import inertia
+>>> radiator = inertia.RoomModel(exchange=0.9, loss=0.10, ratio=0.12, sun=0.0015, heat=4.5, lag=0.8, base=0.0)
+>>> state = inertia.State(air=20.0, mass=20.0, emitter=0.0, unexplained=0.0)
+>>> for step in range(1, 49):
+...     state = inertia.advance(radiator, state, inertia.Moment(
+...         room=None, heating=1.0 if step <= 24 else 0.0, outdoor=0.0, sun=0.0, water=None))
+...     if step % 12 == 0:
+...         print(f"{step // 12} h: air {state.air:.1f}, walls {state.mass:.1f}, unit gives {state.emitter:.0%}")
+1 h: air 19.9, walls 20.0, unit gives 71%
+2 h: air 20.7, walls 20.1, unit gives 92%
+3 h: air 20.1, walls 20.2, unit gives 26%
+4 h: air 19.2, walls 20.2, unit gives 8%
+
+```
+
+After an hour of heating the air is no warmer than before. A model without the delay expects the warmth at once.
+
+### Where the walls are
+
+Nobody measures them. A Kalman filter follows the air: at each reading it corrects the air, the walls and $d$ by fixed shares of the difference between what it expected and what it read. It looks at the last two days. If the air sensor is silent it goes on without correcting. If the weather, the unit or the water are not known for more than an hour, it starts anew.
+
+### How the numbers are found
+
+- **By predicting hours ahead.** From every sixth hour of the history the model runs freely for eight hours, with the heating and the weather that were recorded, and is compared with the recorded air every hour. A fit that looks only one step ahead seems good and is wrong for hours.
+- **With bounds.** One miss counts only up to 1.6 °C: a party may not outweigh the other days. Each number is held inside a range of possible rooms, and weakly drawn to usual values, for what the history does not tell.
+- **From three beginnings** in the first lesson, a quick, a middle and a slow unit; the best result counts. Later lessons begin with the model in use.
+
+The numbers are not physical constants of your room. Several sets predict equally well. Compare predictions, not numbers.
+
+### The exam
+
+After six days with data, and then every two days:
+
+1. a new model is learned without the newest two days;
+2. it and the one in use predict these two days, six hours ahead;
+3. only if the new one is better it is taken, and learned again with all days.
+
+It is **usable** when its mean error in the exam is at most 0.5 °C and not above that of the numbers you gave, if you gave any. If your numbers could not be examined, it is not usable. A lesson counts for a week, and only for the devices it was learned with: name another unit or air sensor and the room begins anew, another water sensor or other facades and it needs a new lesson, after a new water sensor with days that have its water. If it is not usable, the integration goes on as if there were none.
+
+| Name | Value | Why |
+|---|---|---|
+| history | 16 days | two weeks and the exam: older days belong to another season |
+| least history | 3 usable days, 6 h with heating, 6 h without | less cannot tell the unit from the walls |
+| usable error | 0.5 °C, 6 h ahead | above it the start can be an hour off |
+| open window | a fall of 0.5 °C within 15 minutes | until an hour after the lowest reading, three hours at most; not learned from. The fall in the half hour after a unit has stopped is not one |
+
+Outside the heating season nothing is learned: a unit that cools is not one that rests.
+
+### The start of a preheat
+
+As in [section 8](#8-the-latest-start-of-a-preheat): the latest quarter of an hour that is early enough, with the forecast. The water is taken as it was in the last six hours of heating, because that of a unit at rest cools down and says nothing of the preheat. The same room, 22 °C at 23:00, −3 °C outside, night setpoint 19, 22 °C wanted at 07:00, with three units that differ only in their delay:
+
+```python
+>>> eleven = datetime.datetime(2027, 1, 15, 23, tzinfo=UTC)
+>>> frost = [inertia.Moment(room=None, heating=None, outdoor=-3.0, sun=0.0, water=None)] * 96
+>>> warm = inertia.State(air=22.0, mass=21.5, emitter=0.0, unexplained=0.0)
+>>> for name, lag in (("fan coil", 0.1), ("radiator", 0.8), ("floor", 2.0)):
+...     made = inertia.plan(dataclasses.replace(radiator, lag=lag), warm, eleven, eleven + 8 * HOUR, 22.0,
+...                         frost, [19.0] * 96)
+...     print(f"{name}: {made.start:%H:%M}")
+fan coil: 03:45
+radiator: 03:00
+floor: 01:15
+
+```
+
+The plan is made anew every five minutes. The first one that says "now" begins the preheat; if a later one finds at least half an hour to spare, the preheat is put off again. Without that, one noisy plan is enough to start a slow room hours too early.
+
+### What it brought in simulations
+
+36 invented rooms with walls, people, clouds and wrong forecasts; two weeks to learn, then the mornings on which the room could be ready at all. The simulated rooms are more complicated than the model, but they are still not a home. Their simulator is not part of this repository:
+
+| Ready within 30 minutes of 07:00 | One lump, fitted to the same weeks | This model |
+|---|---|---|
+| fan coil | 97 % | 81 % |
+| radiator | 0 %, about 2½ hours early | 77 % |
+| warm floor | 1 %, about 2½ hours early | 84 % |
+
+**With a quick unit the simple model is as good or better.** That is why the exam compares the two.
+
+Limits: heating only. The water of the hours ahead is not forecast. One unit for each room. A room that is weak for its losses can still be late: in the simulation 22 % of the mornings with a radiator were more than half an hour late. And **nobody has lived with it yet**.
+
+## 18. What is not done, and why
 
 - **No PID controller.** A PID needs an output it can turn up and down smoothly. All we have is a setpoint in whole degrees for a unit that already contains a controller of its own. A second one on top would fight it.
 - **No forecast for cooling.** The model has no number for how strongly a unit cools, and in summer the sun matters most, which is the least certain part of the model. The precool window is fixed.
-- **No automatic fit.** A fit over a bad week gives bad numbers without a warning. So the tool prints them, and you decide.
+- **No learned number without an exam, and no control by one without your word.** A fit over a bad week gives bad numbers without a warning. So learned numbers have to predict two days they have not seen, and until you write `learning: control` they are only shown.
+- **No share of each device.** The method describes [how to tell devices apart](docs/method.md#6-every-device-by-itself). The integration knows one unit for each room; two that always run together are learned as one.
+- **No holding of a temperature by looking ahead.** We tried it with the learned model on simulated rooms. A radiator was within ±0.3 °C more often and within ±0.5 °C less often, a floor and a fan coil were within ±0.3 °C less often. The simple thermostat stays.
 - **No use of an irradiance sensor.** It would be better than the cloud formula for the present. For a plan it does not help: tomorrow has no sensor.
 - **An outdoor sensor replaces only the present value.** The hours ahead always come from the weather forecast.
 - **No prices, no optimum.** You say when electricity is cheap. Nothing here computes what a night costs, and we have not measured whether any of this saves money.

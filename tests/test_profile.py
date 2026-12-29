@@ -203,7 +203,6 @@ class RefusedTest(unittest.TestCase):
             ("rooms.bedroom.forecast.model.heat", -1, r"forecast\.model\.heat"),
             ("rooms.bedroom.forecast.model.sun", -0.1, r"forecast\.model\.sun"),
             ("rooms.bedroom.forecast.model.base", math.nan, r"forecast\.model\.base"),
-            ("rooms.bedroom.forecast.model", ..., r"bedroom\.forecast"),
             ("rooms.bedroom.forecast.facades", ..., r"bedroom\.forecast"),
             ("rooms.bedroom.forecast.facades", [{"azimuth": 135, "share": 0.5}], "facades"),
             ("rooms.bedroom.forecast.facades", [{"azimuth": 400, "share": 1}], "facades"),

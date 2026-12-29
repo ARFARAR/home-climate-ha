@@ -4,6 +4,7 @@ What the house is (rooms, floors, heat pump, towel rail, weather) is the profile
 there are no rounds. A rule's commands are only shown until its switch is on.
 """
 import asyncio
+import dataclasses
 import datetime
 import logging
 from collections.abc import Callable
@@ -20,15 +21,17 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 
+from . import learned
 from .climate import Command, Decision, Memory, Snapshot, decide
 from .const import (
     ATTR_SINCE, CALL_SECONDS, CONF_PROFILE, DOMAIN, EPISODES_KEY, EPISODES_VERSION, FETCH_RETRY_SECONDS, FETCH_SECONDS,
-    FORECAST_KEY, FORECAST_VERSION, MINUTES_AN_HOUR, NOT_CONFIGURED_REASON, ROUND_SECONDS, SECONDS_A_MINUTE,
-    SERVICE_EPISODES, SHOWN_NAMES, SHOWN_UNIQUE_ID, STATE_INCOMPLETE, STATE_NOT_CONFIGURED, STATE_OK, STATE_SHADOW,
-    STATUS_UNIQUE_ID, STORAGE_KEY, STORAGE_VERSION, SWITCH_UNIQUE_ID, TRACE_SAVE_SECONDS,
+    FORECAST_KEY, FORECAST_VERSION, LEARNED_KEY, LEARNED_SAVE_SECONDS, LEARNED_VERSION, MINUTES_AN_HOUR,
+    NOT_CONFIGURED_REASON, ROUND_SECONDS, SECONDS_A_MINUTE, SERVICE_EPISODES, SHOWN_NAMES, SHOWN_UNIQUE_ID,
+    STATE_INCOMPLETE, STATE_NOT_CONFIGURED, STATE_OK, STATE_SHADOW, STATUS_UNIQUE_ID, STORAGE_KEY, STORAGE_VERSION,
+    SWITCH_UNIQUE_ID, TRACE_SAVE_SECONDS,
 )
 from .episodes import episode_to_json, observe, opened_from_json, opened_to_json
-from .forecast import Place, Point
+from .forecast import Hour, Place, Point
 from .profile import Profile, ProfileError, parse_profile
 from .snapshot import (
     Fetched, Incomplete, Seen, build, ended_since, failed_attributes, forecast_attributes, forecast_hours,
@@ -89,13 +92,121 @@ class Journal:
         return {"open": list(opened_to_json(self._opened).values()), "finished": ended_since(self._finished, since)}
 
 
-class Forecasts:
-    """The rooms' preheat plans and the trace that checks their models. The plans reach the core as computed preheat
-    starts only: nothing here commands a device, and whatever fails here is logged and stops nothing. Without a room
-    that has a model nothing is read, fetched, kept or written."""
+class Learning:
+    """What the rooms recorded and learned, their lessons and its file. Whatever fails here is logged and leaves the
+    plans of the user's models in force. A house in which no room learns reads, keeps and writes nothing."""
 
-    def __init__(self, hass: HomeAssistant, profile: Profile) -> None:
-        self._hass, self._profile = hass, profile
+    def __init__(self, hass: HomeAssistant, entry: "HomeClimateConfigEntry", profile: Profile) -> None:
+        self._hass, self._entry, self._profile = hass, entry, profile
+        self._store: Store[dict[str, Any]] = Store(hass, LEARNED_VERSION, LEARNED_KEY)
+        self.knowledge: dict[str, learned.Knowledge] = {}
+        self._active = False  # while False nothing is recorded: before the file was read, and once it is unloaded
+        self._save_due = False
+        self._teaching = False  # one lesson at a time: each keeps a processor busy for seconds
+        self.shown: dict[str, dict[str, Any]] = {}  # by room, of the round that runs
+
+    async def load(self) -> None:
+        if not self._profile.learning_rooms:
+            return
+        try:
+            stored = await self._store.async_load()
+            if stored is not None:
+                self.knowledge = learned.knowledge_from_json(stored)
+            self._active = True
+        except Exception:
+            _LOGGER.exception("What the rooms learned was not read; nothing is recorded until the integration is "
+                              "reloaded")
+
+    def note(self, states: dict[str, Seen], snapshot: Snapshot, fetched: Fetched | None, now: datetime.datetime,
+             place: Place) -> None:
+        """Adds the round to the histories, and begins a lesson when one is due."""
+        if not self._active:
+            return
+        try:
+            self.knowledge = {
+                name: learned.noted(self._profile, states, snapshot, name, now, fetched,
+                                    self.knowledge.get(name, learned.NOTHING))
+                for name in self._profile.learning_rooms}
+            self._save_later()
+            pupil = next((name for name, known in self.knowledge.items() if learned.due(known, now)), None)
+            if pupil is not None and not self._teaching:
+                self._teaching = True
+                self._entry.async_create_background_task(
+                    self._hass, self._teach(pupil, now, place), f"{DOMAIN} lesson")
+        except Exception:
+            _LOGGER.exception("The round was not recorded for learning")
+
+    async def _teach(self, name: str, now: datetime.datetime, place: Place) -> None:
+        """One lesson, in a thread; its result joins what the rounds recorded meanwhile."""
+        known = self.knowledge[name]
+        try:
+            known = await self._hass.async_add_executor_job(
+                learned.taught, known, self._profile.rooms[name], place, now)
+        except Exception as error:
+            _LOGGER.exception("The lesson of %s failed; the next one is in a day", name)
+            known = learned.failed(known, f"{type(error).__name__}: {error}", now)
+        finally:
+            self._teaching = False
+        if self._active:
+            self.knowledge[name] = dataclasses.replace(known, history=self.knowledge[name].history)
+            self._save_later()
+
+    def preferred(self, snapshot: Snapshot, weather: list[Hour], given: dict[str, dict[str, Any]],
+                  now: datetime.datetime, place: Place) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+        """The plans to use, a learned one in the place of the given where it may be, and all learned ones."""
+        self.shown = {}
+        if not self._active:
+            return given, {}
+        used, made = given, {}
+        try:
+            plans_learned = learned.learned_plans(self._profile, snapshot, self.knowledge, weather, now, place)
+            used, made = learned.chosen(self._profile, self.knowledge, given, plans_learned), plans_learned
+        except Exception:
+            _LOGGER.exception("The round made no learned plans; those of the profile's models hold")
+        try:
+            self.shown = learned.learned_attributes(self._profile, self.knowledge, made)
+        except Exception:
+            _LOGGER.exception("What the rooms learned is not shown")
+        return used, made
+
+    def with_waits(self, snapshot: Snapshot, made: dict[str, dict[str, Any]], now: datetime.datetime) -> Snapshot:
+        """The snapshot with the begun preheats that these learned plans put off, or as it came when that fails."""
+        try:
+            return learned.with_waits(snapshot, self._profile, self.knowledge, made, now)
+        except Exception:
+            _LOGGER.exception("No begun preheat was put off")
+            return snapshot
+
+    def _save_later(self) -> None:
+        """As in `Forecasts`: asking again before a write is made would put it off."""
+        if not self._save_due:
+            self._store.async_delay_save(self._stored, LEARNED_SAVE_SECONDS)
+            self._save_due = True
+
+    def _stored(self) -> dict[str, Any]:
+        self._save_due = False
+        return learned.knowledge_to_json(self.knowledge)
+
+    async def flush(self) -> None:
+        """Writes what waits to be written, before the entry is unloaded; what comes later is dropped."""
+        self._active = False
+        if not self._save_due:
+            return
+        try:
+            await self._store.async_save(self._stored())
+        except Exception:
+            _LOGGER.exception("What the rooms learned was not saved")
+
+
+class Forecasts:
+    """The rooms' preheat plans and the trace that checks the models of the profile. The plans reach the core as
+    computed preheat starts only: nothing here commands a device, and whatever fails here is logged and stops nothing.
+    Without a room that needs a plan nothing is fetched, without a model in the profile no trace is read, kept or
+    written."""
+
+    def __init__(self, hass: HomeAssistant, profile: Profile, learning: Learning) -> None:
+        self._hass, self._profile, self._learning = hass, profile, learning
+        self._checked = [name for name, room in profile.rooms.items() if room.model is not None]
         self._store: Store[dict[str, Any]] = Store(hass, FORECAST_VERSION, FORECAST_KEY)
         self._trace: dict[str, list[Point]] = {}
         self._loaded = False  # while False nothing is recorded: a save would overwrite the trace not read
@@ -106,7 +217,7 @@ class Forecasts:
         self.shown: dict[str, Any] = {}  # by room; empty after a round that made no plans
 
     async def load(self) -> None:
-        if not self._profile.forecast_rooms:
+        if not self._checked:
             return
         try:
             stored = await self._store.async_load()
@@ -139,11 +250,13 @@ class Forecasts:
     def preheated(self, states: dict[str, Seen], snapshot: Snapshot, now: datetime.datetime) -> Snapshot:
         """Makes the plans of this round; the snapshot with their starts, or as it came when they fail."""
         self._plans = None
+        self._learning.note(states, snapshot, self._fetched, now, self._place())
         try:
             weather = weather_ahead(self._profile, self._fetched, states, now)
-            made = plans(self._profile, snapshot, weather, now, self._place())
-            snapshot = with_preheat(snapshot, made)
-            self._plans = made
+            given = plans(self._profile, snapshot, weather, now, self._place())
+            used, made = self._learning.preferred(snapshot, weather, given, now, self._place())
+            snapshot = self._learning.with_waits(with_preheat(snapshot, used), made, now)
+            self._plans = used
         except Exception:
             _LOGGER.exception("The round made no plans; the preheat begins at the start set in the profile")
         return snapshot
@@ -158,11 +271,13 @@ class Forecasts:
             if self._loaded:
                 self._trace = {name: traced(self._trace.get(name, []), trace_point(
                     self._profile, states, snapshot, decision, name, dt_util.as_utc(now), self._fetched))
-                    for name in self._profile.forecast_rooms}
+                    for name in self._checked}
                 self._save_later()
             if self._plans is not None:
                 self.shown = forecast_attributes(
                     self._profile, snapshot, self._plans, self._trace, now, self._place())
+                for name in self.shown.keys() & self._learning.shown.keys():
+                    self.shown[name]["learned"] = self._learning.shown[name]
         except Exception:
             _LOGGER.exception("The round was not recorded in the forecast")
 
@@ -194,9 +309,9 @@ class Rounds:
     """Runs one round after another, each asked for by `ask`, and keeps the status of the last one."""
 
     def __init__(self, hass: HomeAssistant, profile: Profile, store: Store[dict[str, Any]], memory: Memory,
-                 journal: Journal, forecasts: Forecasts) -> None:
+                 journal: Journal, forecasts: Forecasts, learning: Learning) -> None:
         self._hass, self.profile, self._store, self._memory = hass, profile, store, memory
-        self.journal, self.forecasts = journal, forecasts
+        self.journal, self.forecasts, self.learning = journal, forecasts, learning
         self._own_switches = dict.fromkeys(profile.own_switches, False)  # each off until its entity says otherwise
         self._asked = asyncio.Event()
         self._listeners: list[Callable[[], None]] = []
@@ -329,10 +444,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomeClimateConfigEntry) 
     stored = await store.async_load()
     journal = Journal(hass, profile)
     await journal.load()
-    forecasts = Forecasts(hass, profile)
+    learning = Learning(hass, entry, profile)
+    await learning.load()
+    forecasts = Forecasts(hass, profile, learning)
     await forecasts.load()
     memory = Memory() if stored is None else memory_from_json(stored)
-    rounds = Rounds(hass, profile, store, memory, journal, forecasts)
+    rounds = Rounds(hass, profile, store, memory, journal, forecasts, learning)
     entry.runtime_data = rounds
     _forget_entities(hass, entry, profile)
     # The switches have their restored states when this returns: the first round knows them.
@@ -373,4 +490,5 @@ async def async_unload_entry(hass: HomeAssistant, entry: HomeClimateConfigEntry)
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         await entry.runtime_data.forecasts.flush()
+        await entry.runtime_data.learning.flush()
     return unloaded

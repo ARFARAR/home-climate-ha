@@ -14,7 +14,7 @@ from .climate import (
 )
 from .const import BACKTEST_HORIZONS, FORECAST_MAX_AGE_HOURS, TRACE_HOURS
 from .episodes import Sample, Subject
-from .forecast import HOUR, Held, Hour, NoForecast, Place, Point, backtest, plan
+from .forecast import HOUR, Held, Hour, NoForecast, Place, Plan, Point, backtest, plan
 from .profile import (
     CLOUD_RANGE, FLOOR_RANGE, HUMIDITY_RANGE, MARGIN_MINUTES_RANGE, PRECOOL_BOOST_RANGE, PREHEAT_BOOST_RANGE,
     RAIL_RANGE, ROOM_RANGE, WATER_RANGE, Entity, Profile,
@@ -28,6 +28,7 @@ MODES = types.MappingProxyType({  # what an entity may show of the mode: a selec
     "heating": Mode.HEATING, "cooling": Mode.COOLING, HEATS: Mode.HEATING, COOLS: Mode.COOLING})
 HEATING_ACTION = "heating"  # the `hvac_action` of a unit that delivers heat at this moment
 SHOWN_DIGITS = 2  # of the forecast's degrees; air sensors report no finer
+NO_FORECAST = "no forecast"  # why a plan was not made: nothing usable was fetched, or, with what is missing, too little
 MIDNIGHT = datetime.time()
 NO_SCHEDULE = types.MappingProxyType({  # of a house without rooms, or whose schedule is missing: no rule reads it
     "night_start": MIDNIGHT, "day_start": MIDNIGHT, "preheat_start": MIDNIGHT, "precool_start": MIDNIGHT,
@@ -260,16 +261,30 @@ def weather_ahead(profile: Profile, fetched: Fetched | None, states: Mapping[str
 
 def trace_point(profile: Profile, states: Mapping[str, Seen], snapshot: Snapshot, decision, name: str,
                 at: datetime.datetime, fetched: Fetched | None) -> Point:
-    """What this round adds to the trace of a room. The outdoor air or the clouds the weather entities do not show
-    (they go with the internet) are those of the forecast's hour that covers `at`, while the forecast counts."""
-    action = _attribute(states, profile.rooms[name].unit, "hvac_action")
-    outdoor, cloud = _value(states, profile.weather.outdoor), _value(states, profile.weather.cloud, CLOUD_RANGE)
-    for hour in weather_ahead(profile, fetched, states, at):
-        if hour.at <= at < hour.at + HOUR:
-            outdoor, cloud = hour.outdoor if outdoor is None else outdoor, hour.cloud if cloud is None else cloud
+    """What this round adds to the trace of a room."""
+    heating, outdoor, cloud, _water = acting(profile, states, name, at, fetched)
     return Point(
         at=at, room=_room_value(profile.rooms[name], snapshot.rooms[name], decision.report[name]),
-        heating=None if action is None else action == HEATING_ACTION, outdoor=outdoor, cloud=cloud)
+        heating=heating, outdoor=outdoor, cloud=cloud)
+
+
+def acting(profile: Profile, states: Mapping[str, Seen], name: str, at: datetime.datetime,
+           fetched: Fetched | None) -> tuple[bool | None, float | None, float | None, float | None]:
+    """What acts on a room at this moment: whether its unit heats, the outdoor air, the clouds, the water in the unit;
+    None for what is not known. The outdoor air or the clouds the weather entities do not show (they go with the
+    internet) are those of the forecast's hour that covers `at`, while the forecast counts."""
+    action = _attribute(states, profile.rooms[name].unit, "hvac_action")
+    outdoor, cloud = _value(states, profile.weather.outdoor), _value(states, profile.weather.cloud, CLOUD_RANGE)
+    hour = hour_at(weather_ahead(profile, fetched, states, at), at)
+    if hour is not None:
+        outdoor, cloud = hour.outdoor if outdoor is None else outdoor, hour.cloud if cloud is None else cloud
+    return (None if action is None else action == HEATING_ACTION, outdoor, cloud,
+            _value(states, profile.rooms[name].water))
+
+
+def hour_at(weather: list[Hour], at: datetime.datetime) -> Hour | None:
+    """The hour that covers this moment, None without one."""
+    return next((hour for hour in weather if hour.at <= at < hour.at + HOUR), None)
 
 
 def traced(points: list[Point], point: Point) -> list[Point]:
@@ -327,16 +342,17 @@ def forecast_attributes(profile: Profile, snapshot: Snapshot, plans: Mapping[str
     for name, described in profile.forecast_rooms.items():
         if name not in plans:  # the schedule is missing
             continue
-        errors = backtest(described.model, trace.get(name, []), place, described.facades, BACKTEST_HORIZONS)
+        errors = {} if described.model is None else backtest(
+            described.model, trace.get(name, []), place, described.facades, BACKTEST_HORIZONS)
         shown[name] = {
             "target": snapshot.rooms[name].heat_day, "ready_at": ready_at.isoformat(),
             **plans[name],
-            "errors": {f"{horizon:g}": {"mean_abs": _rounded(error.mean_abs), "bias": _rounded(error.bias),
+            "errors": {f"{horizon:g}": {"mean_abs": rounded(error.mean_abs), "bias": rounded(error.bias),
                                         "count": error.count} for horizon, error in errors.items()}}
     return shown
 
 
-def _trusted_air(snapshot, room):
+def trusted_air(snapshot: Snapshot, room: Room) -> float | None:
     """The room's air when the core would regulate by it (`by_air` of its rooms rule), else None."""
     trusted = room.air is not None and room.air.age <= snapshot.settings.tuning.stale and room.panel is not None
     return room.air.value if trusted else None
@@ -344,38 +360,53 @@ def _trusted_air(snapshot, room):
 
 def _plan_shown(snapshot, room, described, weather, now, ready_at, place):
     """The plan of one room, or why there is none."""
-    value = _trusted_air(snapshot, room)
-    skipped = None
+    value = trusted_air(snapshot, room)
+    skipped = no_target(snapshot, room)
+    if skipped is not None:
+        return plan_skipped(skipped)
+    if described.model is None:
+        return plan_skipped("no model")
+    if value is None:
+        return plan_skipped("no air reading")
+    if not weather:
+        return plan_skipped(NO_FORECAST)
+    try:
+        return plan_made(plan(described.model, value, now, ready_at, room.heat_day, weather, place, described.facades,
+                              hold=held(room, snapshot.settings, now)))
+    except NoForecast as error:
+        return plan_skipped(f"{NO_FORECAST}: {error}")
+
+
+def no_target(snapshot: Snapshot, room: Room) -> str | None:
+    """Why the room has nothing to be preheated to, or to be held at until then; None when it has."""
     if snapshot.mode is not Mode.HEATING:
-        skipped = "mode is not heating"
-    elif room.heat_day is None:
-        skipped = "no day target"
-    elif room.heat_night is None:
-        skipped = "no night target"
-    elif value is None:
-        skipped = "no air reading"
-    elif not weather:
-        skipped = "no forecast"
-    else:
-        try:
-            made = plan(described.model, value, now, ready_at, room.heat_day, weather, place, described.facades,
-                        hold=_held(room, snapshot.settings, now))
-            return {"free": _rounded(made.free), "needed": made.needed,
-                    "start": None if made.start is None else made.start.isoformat(), "reachable": made.reachable,
-                    "skipped": None}
-        except NoForecast as error:
-            skipped = f"no forecast: {error}"
-    return {"free": None, "needed": None, "start": None, "reachable": None, "skipped": skipped}
+        return "mode is not heating"
+    if room.heat_day is None:
+        return "no day target"
+    return "no night target" if room.heat_night is None else None
 
 
-def _held(room, settings, now):
+def plan_made(made: Plan) -> dict[str, Any]:
+    """A plan as plain JSON types."""
+    return {"free": rounded(made.free), "needed": made.needed,
+            "start": None if made.start is None else made.start.isoformat(), "reachable": made.reachable,
+            "skipped": None}
+
+
+def plan_skipped(reason: str) -> dict[str, Any]:
+    """What stands in the place of a plan that could not be made."""
+    return {"free": None, "needed": None, "start": None, "reachable": None, "skipped": reason}
+
+
+def held(room: Room, settings: Settings, now: datetime.datetime) -> list[Held]:
     """The setpoints that hold the room from now on: the day one until the night starts, then the night one."""
     if inside(settings.night_start, settings.day_start, now.time()):
         return [Held(now, room.heat_night)]
     return [Held(now, room.heat_day), Held(next_day_start(now, settings.night_start), room.heat_night)]
 
 
-def _rounded(degrees) -> float | None:
+def rounded(degrees: float | None) -> float | None:
+    """The degrees as they are shown."""
     return None if degrees is None else round(degrees, SHOWN_DIGITS)
 
 

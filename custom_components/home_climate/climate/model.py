@@ -44,6 +44,7 @@ class Room:
     panel: float | None  # °C on the wall panel the unit regulates by
     unit: Unit | None  # None when the unit is unreachable
     preheat_start: datetime.time | None = None  # computed from the forecast; None leaves the user's alone
+    preheat_waits: bool = False  # True: that computation says there is time, a preheat it began too early is put off
 
 
 @dataclasses.dataclass(frozen=True)
