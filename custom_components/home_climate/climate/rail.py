@@ -15,10 +15,10 @@ def rail(snapshot):
     device, settings = snapshot.rail, snapshot.settings.rail
     if device is None:
         return [], None
-    if settings is None:
-        return [], RailReport(None, None, "setting missing")
     if device.on is None:
         return [], RailReport(None, None, "plug unreachable")
+    if settings is None:  # a rail that is on must not heat without its limits
+        return [SetRail(RULE, False)] if device.on else [], RailReport(None, None, "setting missing")
     wet = _wet(device, settings)
     wanted = _stays_on(device, settings) if device.on else wet and _may_start(device, settings)
     commands = [] if wanted == device.on else [SetRail(RULE, wanted)]

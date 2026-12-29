@@ -158,6 +158,16 @@ async def test_a_missing_setting_of_the_schedule_makes_the_round_incomplete(hass
     assert home.status().state == "ok"
 
 
+async def test_floors_water_and_rail_go_on_without_the_schedule_of_the_rooms(hass, home):
+    """What is on has to be switched off in time, whatever the rooms lack."""
+    await home.set_up()
+    await home.turn("water", True)
+    hass.states.async_set("input_datetime.day_start", "unavailable")
+    await home.later(minutes=30)
+    assert home.calls == [WATER_CALL]
+    assert home.status().state == "incomplete"
+
+
 async def test_a_helper_beyond_the_limits_never_reaches_a_floor(hass, home):
     await home.set_up()
     hass.states.async_set("input_number.bathroom_floor", "40.0")

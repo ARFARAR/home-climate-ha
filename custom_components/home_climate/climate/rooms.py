@@ -27,6 +27,8 @@ def rooms(snapshot, memory):
 
 def _room(snapshot, room, memory):
     """The report of one room and its new memory."""
+    if snapshot.settings.missing is not None:
+        return RoomReport(None, memory.call, False, None, "schedule missing"), memory
     if snapshot.mode is Mode.HEATING and room.preheat:
         memory = dataclasses.replace(memory, preheat_until=_preheat_until(snapshot, room, memory))
     target = _target(snapshot, room, memory)

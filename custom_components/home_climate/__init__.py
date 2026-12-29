@@ -256,6 +256,8 @@ class Rounds:
         executed = [await self._handle(command) for command in decision.commands]
         self.forecasts.record(states, snapshot, decision, now)
         state = STATE_OK if any(self.switched_on(rule) for rule in self.profile.rules) else STATE_SHADOW
+        if snapshot.settings.missing is not None:
+            state = STATE_INCOMPLETE
         return state, round_attributes(snapshot, decision, executed)
 
     def _states(self) -> dict[str, Seen]:

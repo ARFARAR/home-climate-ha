@@ -201,6 +201,16 @@ class FloorMissingTest(unittest.TestCase):
     def test_a_floor_without_a_target_switched_on_by_hand_after_the_window_is_left_alone(self):
         self.assertEqual(floors(at(19, 0), FloorMemory(), on=True, target=None)[0].commands, ())
 
+    def test_a_run_whose_window_is_no_longer_known_is_ended_and_taken_up_again(self):
+        unknown = settings(floors=None)
+        decision, memory = floors(at(6, 0), HEATING, unknown, value=30.0, on=True)
+        self.assertEqual((decision.commands, decision.floors["bath"].skipped), ((OFF,), "setting missing"))
+        self.assertEqual(floors(at(6, 5), memory, unknown, value=30.0, on=False)[0].commands, ())
+        self.assertEqual(floors(at(6, 10), memory, value=30.0, on=False)[0].commands, (ON,))  # known again
+
+    def test_a_floor_we_do_not_heat_is_left_alone_while_the_window_is_not_known(self):
+        self.assertEqual(floors(at(6, 0), FloorMemory(), settings(floors=None), on=True)[0].commands, ())
+
     def test_missing_settings_skip_the_rule(self):
         decision = decide(snapshot(at(6, 0), settings=settings(floors=None), floors={"bath": floor()}), Memory())
         self.assertEqual(decision.commands, ())
@@ -368,6 +378,12 @@ class RailTest(unittest.TestCase):
         skipped = decide(snapshot(at(12, 0), settings=settings(rail=None), rail=wet), Memory())
         self.assertEqual(skipped.commands, ())
         self.assertTrue(skipped.rail.skipped)
+
+    def test_a_rail_that_is_on_without_its_settings_is_switched_off(self):
+        # without the upper temperature nothing but the plug's owner would end the heating
+        cool = Rail(Reading(25.0, 0.0), Reading(75.0, 0.0), 23.0, 50.0, True, 60.0)
+        decision = decide(snapshot(at(12, 0), settings=settings(rail=None), rail=cool), Memory())
+        self.assertEqual((decision.commands, decision.rail.skipped), ((RAIL_OFF,), "setting missing"))
 
 
 class TogetherTest(unittest.TestCase):

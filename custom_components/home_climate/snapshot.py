@@ -28,7 +28,10 @@ MODES = types.MappingProxyType({  # what an entity may show of the mode: a selec
     "heating": Mode.HEATING, "cooling": Mode.COOLING, HEATS: Mode.HEATING, COOLS: Mode.COOLING})
 HEATING_ACTION = "heating"  # the `hvac_action` of a unit that delivers heat at this moment
 SHOWN_DIGITS = 2  # of the forecast's degrees; air sensors report no finer
-MIDNIGHT = datetime.time()  # every time of a house without rooms: no rule reads them
+MIDNIGHT = datetime.time()
+NO_SCHEDULE = types.MappingProxyType({  # of a house without rooms, or whose schedule is missing: no rule reads it
+    "night_start": MIDNIGHT, "day_start": MIDNIGHT, "preheat_start": MIDNIGHT, "precool_start": MIDNIGHT,
+    "preheat_boost": 0, "precool_boost": 0})
 
 
 @dataclasses.dataclass(frozen=True)
@@ -42,7 +45,7 @@ class Seen:
 
 
 class Incomplete(Exception):
-    """A setting without which nothing can be decided is missing."""
+    """Something is missing without which nothing can be decided, or no room."""
 
 
 def build(profile: Profile, states: Mapping[str, Seen], now: datetime.datetime) -> Snapshot:
@@ -65,8 +68,12 @@ def build(profile: Profile, states: Mapping[str, Seen], now: datetime.datetime) 
 def _settings(profile, states) -> Settings:
     """The settings of every rule; those of a rule the profile does not describe are None."""
     floors, water, rail = profile.floors, profile.water, profile.rail
+    try:
+        schedule = _schedule(profile, states)
+    except Incomplete as error:  # the other rules go on: they have to switch off in time what is on
+        schedule = {**NO_SCHEDULE, "missing": str(error)}
     return Settings(
-        **_schedule(profile, states),
+        **schedule,
         floors=None if floors is None else _group(
             FloorSettings, cheap_start=_clock(states, floors.cheap_start), cheap_end=_clock(states, floors.cheap_end),
             margin_minutes=_value(states, floors.margin_minutes, MARGIN_MINUTES_RANGE)),
@@ -82,8 +89,7 @@ def _settings(profile, states) -> Settings:
 def _schedule(profile, states) -> dict[str, Any]:
     """The schedule of the rooms; without rooms nothing of it can be missing."""
     if not profile.rooms:
-        return {"night_start": MIDNIGHT, "day_start": MIDNIGHT, "preheat_start": MIDNIGHT, "precool_start": MIDNIGHT,
-                "preheat_boost": 0, "precool_boost": 0}
+        return NO_SCHEDULE
     schedule = profile.schedule
     return {"night_start": _time(states, schedule.night_start), "day_start": _time(states, schedule.day_start),
             "preheat_start": _time(states, schedule.preheat_start),
@@ -96,7 +102,7 @@ def sample(profile: Profile, states: Mapping[str, Seen], snapshot: Snapshot, dec
     """What the journal of episodes is told about this round."""
     subjects, actions = {}, {}
     for name, room in snapshot.rooms.items():
-        if snapshot.mode is None or room.unit is None:
+        if snapshot.mode is None or room.unit is None or snapshot.settings.missing is not None:
             continue
         report = decision.report[name]
         subjects[name] = Subject(
@@ -198,7 +204,7 @@ def round_attributes(snapshot, decision, executed) -> dict[str, Any]:
         rooms[name] = {**dataclasses.asdict(report), "unit": None if unit is None else dataclasses.asdict(unit)}
     commands = [{**dataclasses.asdict(command), "executed": done}
                 for command, done in zip(decision.commands, executed, strict=True)]
-    return {"reason": None, "rooms": rooms,
+    return {"reason": snapshot.settings.missing, "rooms": rooms,
             "floors": {name: _plain(report) for name, report in decision.floors.items()},
             "water": None if decision.water is None else _plain(decision.water),
             "rail": None if decision.rail is None else _plain(decision.rail), "commands": commands}
@@ -294,7 +300,9 @@ def next_day_start(now: datetime.datetime, day_start: datetime.time) -> datetime
 def plans(profile: Profile, snapshot: Snapshot, weather: list[Hour], now: datetime.datetime,
           place: Place) -> dict[str, dict[str, Any]]:
     """The preheat plan of every room of the forecast, or why it has none, plain JSON types; `now` is the snapshot's
-    moment with its zone."""
+    moment with its zone. Without a day start there are none."""
+    if snapshot.settings.missing is not None:
+        return {}
     ready_at = next_day_start(now, snapshot.settings.day_start)
     return {name: _plan_shown(snapshot, snapshot.rooms[name], described, weather, now, ready_at, place)
             for name, described in profile.forecast_rooms.items()}
@@ -317,6 +325,8 @@ def forecast_attributes(profile: Profile, snapshot: Snapshot, plans: Mapping[str
     ready_at = next_day_start(now, snapshot.settings.day_start)
     shown = {}
     for name, described in profile.forecast_rooms.items():
+        if name not in plans:  # the schedule is missing
+            continue
         errors = backtest(described.model, trace.get(name, []), place, described.facades, BACKTEST_HORIZONS)
         shown[name] = {
             "target": snapshot.rooms[name].heat_day, "ready_at": ready_at.isoformat(),

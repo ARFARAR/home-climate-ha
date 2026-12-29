@@ -15,7 +15,7 @@ from home_climate.episodes import Subject
 from home_climate.forecast import Hour, Place, Point
 from home_climate.profile import Profile, parse_profile
 from home_climate.snapshot import (
-    Fetched, Incomplete, Seen, build, ended_since, failed_attributes, forecast_attributes, forecast_hours,
+    Fetched, Seen, build, ended_since, failed_attributes, forecast_attributes, forecast_hours,
     memory_from_json, memory_to_json, next_day_start, plans, room_shown, round_attributes, sample, service_calls,
     trace_from_json, trace_point, trace_to_json, traced, weather_ahead, with_preheat)
 from tests.house import AIR_AGE, ASKED, HIGH, HOUSE, LIMITS, LOW, PROFILE, SUN, WEATHER, seen, states, with_value
@@ -76,10 +76,9 @@ class BuildTest(unittest.TestCase):
         plan = seen("ready", day=21, night="22:00")
         snapshot = built(profile, **{"sensor.plan": plan})
         self.assertEqual((snapshot.rooms["study"].heat_day, snapshot.settings.night_start), (21, time(22, 0)))
-        with self.assertRaisesRegex(Incomplete, "sensor.plan#night"):  # its device does not answer
-            built(profile, **{"sensor.plan": dataclasses.replace(plan, state="unavailable")})
-        with self.assertRaisesRegex(Incomplete, "sensor.plan#night"):  # there is no such attribute
-            built(profile, **{"sensor.plan": seen("ready", day=21)})
+        # its device does not answer; there is no such attribute
+        for gone in (dataclasses.replace(plan, state="unavailable"), seen("ready", day=21)):
+            self.assertIn("sensor.plan#night", built(profile, **{"sensor.plan": gone}).settings.missing)
 
     def test_the_panel_of_a_room_is_the_temperature_of_its_unit_unless_it_has_a_sensor(self):
         self.assertEqual(built().rooms["bedroom"].panel, 22.3)
@@ -107,8 +106,8 @@ class BuildTest(unittest.TestCase):
 
     def test_a_setpoint_or_a_boost_with_a_fraction_is_missing_and_not_cut_off(self):
         self.assertIsNone(built(**{"input_number.living_day": seen("22.5")}).rooms["living_room"].heat_day)
-        with self.assertRaisesRegex(Incomplete, "input_number.precool_boost"):
-            built(**{"input_number.precool_boost": seen("-1.5")})
+        self.assertIn("input_number.precool_boost",
+                      built(**{"input_number.precool_boost": seen("-1.5")}).settings.missing)
 
     def test_an_unreachable_unit_is_no_unit(self):
         for value in (seen("unavailable", min_temp=LOW, max_temp=HIGH), seen("unknown", min_temp=LOW, max_temp=HIGH),
@@ -127,13 +126,21 @@ class BuildTest(unittest.TestCase):
     def test_a_unit_without_its_range_is_no_unit(self):
         self.assertIsNone(built(**{"climate.study": seen("heat", temperature=18)}).rooms["study"].unit)
 
-    def test_a_missing_time_or_boost_of_the_schedule_is_incomplete(self):
+    def test_a_missing_time_or_boost_of_the_schedule_stops_the_rooms_and_nothing_else(self):
+        self.assertIsNone(built(ASKED).settings.missing)
         for entity in ("input_datetime.night_start", "input_datetime.day_start", "input_datetime.preheat_start",
                        "input_datetime.precool_start", "input_number.preheat_boost", "input_number.precool_boost"):
             for value in (None, seen("unavailable"), seen("unknown")):
                 with self.subTest(entity=entity, value=value):
-                    with self.assertRaisesRegex(Incomplete, entity):
-                        built(ASKED, **{entity: value})
+                    snapshot = built(ASKED, **{entity: value})
+                    self.assertIn(entity, snapshot.settings.missing)
+                    self.assertNotIn(None, (snapshot.settings.floors, snapshot.settings.water, snapshot.settings.rail))
+                    decision = decide(snapshot, Memory())
+                    self.assertEqual({room.skipped for room in decision.report.values()}, {"schedule missing"})
+                    self.assertEqual({command.rule for command in decision.commands} & {"rooms"}, set())
+                    self.assertEqual(plans(ASKED, snapshot, hours_from(AT), AT, BERLIN), {})
+                    self.assertEqual(round_attributes(snapshot, decision, [False] * len(decision.commands))["reason"],
+                                     snapshot.settings.missing)
 
     def test_without_rooms_the_schedule_cannot_make_a_round_incomplete(self):
         for schedule in ({}, {"schedule": HOUSE["schedule"]}):
@@ -167,12 +174,11 @@ class LimitTest(unittest.TestCase):
 
     def held(self, entity, value):
         """What the snapshot has of a setting whose entity shows this value; None when it is missing."""
-        try:
-            snapshot = built(ASKED, **{entity: seen(value)})
-        except Incomplete as error:
-            self.assertIn(entity, str(error))
-            return None
+        snapshot = built(ASKED, **{entity: seen(value)})
         settings, study = snapshot.settings, snapshot.rooms["study"]
+        if settings.missing is not None:
+            self.assertIn(entity, settings.missing)
+            return None
         for name, group in RULE_SETTINGS.items():
             if entity in group and getattr(settings, name) is None:
                 return None
@@ -511,7 +517,8 @@ class ForecastHoursTest(unittest.TestCase):
         for cloud, expected in ((-1, None), (101, None), (0, 0.0), (100, 100.0)):
             with self.subTest(cloud=cloud):
                 self.assertEqual(self.hours({**entry, "cloud_coverage": cloud}), [Hour(AT, 8.0, expected)])
-                self.assertEqual(TraceTest.point(self, **{WEATHER: seen("cloudy", cloud_coverage=cloud)}).cloud, expected)
+                shown = TraceTest.point(self, **{WEATHER: seen("cloudy", cloud_coverage=cloud)})
+                self.assertEqual(shown.cloud, expected)
 
     def test_an_entry_without_a_time_its_zone_or_a_temperature_is_left_out(self):
         good = "2027-01-15T12:00:00+00:00"

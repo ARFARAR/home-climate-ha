@@ -141,7 +141,7 @@ journal:
 notify: notify.my_phone
 ```
 
-A **setting** is a number or a time, or the entity that holds it: `22`, `input_number.study_day`, or an attribute after a hash, `weather.home#temperature`. With an entity you can change the setting from a dashboard or an automation. **The ranges below hold for both.** A number outside its range is refused when you save the profile; an entity that shows one later counts as missing, and its room, floor or rule gets no command until it shows a sensible value again; only a floor that is on is still switched off when its window ends. **A time or a boost of `schedule` that is missing stops all rules**: the status is then `incomplete`, and every device stays as it is.
+A **setting** is a number or a time, or the entity that holds it: `22`, `input_number.study_day`, or an attribute after a hash, `weather.home#temperature`. With an entity you can change the setting from a dashboard or an automation. **The ranges below hold for both.** A number outside its range is refused when you save the profile; an entity that shows one later counts as missing, and its room, floor or rule starts nothing until it shows a sensible value again. What is on is still ended: a floor at the end of its window, or at once when the times of the window are missing, and the rail when a setting of it is missing. If a time or a boost of `schedule` is missing, no room gets a command and the status is `incomplete`; the other rules go on.
 
 ### Every key
 
@@ -202,7 +202,7 @@ It only reads. It ends with a `model:` block for each room, or says why there is
 
 | Entity | What it shows |
 |---|---|
-| `sensor.home_climate_status` | `ok`, `shadow` (no rule is switched on), `incomplete` (nothing could be decided) or `not_configured`; the attributes hold the decision for every room and device, its reason, and the forecast |
+| `sensor.home_climate_status` | `ok`, `shadow` (no rule is switched on), `incomplete` (a setting is missing without which no room can be decided) or `not_configured`; the attributes hold the decision for every room and device, its reason, and the forecast |
 | `switch.home_climate_rooms_control`, `…_floors_control`, `…_water_control`, `…_rail_control` | lets the rule command. One for each rule you described |
 | `sensor.home_climate_<room>_air_target` | the temperature the room should have now |
 | `binary_sensor.home_climate_<room>_call` | whether the room asks for its unit |

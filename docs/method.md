@@ -182,11 +182,26 @@ A test night, for a home where everything usually runs together:
 - **Ask days the fit has not seen**, best of all days on which the devices were used *differently*. A model that only repeats its own habits passes every other check.
 - **The error the fit states for itself is too small.** It assumes that the formulas are right, and they are only close. A large one is a clear warning; a small one is no proof.
 - **Check a share directly**: leave one device off for an evening and compare the room with what the model says would have happened.
-- **Learn slowly.** Keep the old numbers, fit again every week or so, and take the new ones only if they predict the last days better. Do not learn from hours with missing values.
+- **Leave out hours with missing values.** Do not fill them in.
+
+### Let it learn by itself
+
+The numbers change: leaves fall, a filter fills with dust, the water gets warmer. So the fit should not be done once but go on by itself, with the data the home collects anyway:
+
+1. **Record** every five minutes: the air, what each device does, the water, the weather, the sun. Keep some weeks.
+2. **Every few days, fit again** to the last two weeks or so. Older days are forgotten; that is how the numbers follow the season.
+3. **Hold an exam.** Fit without the newest two days, then let the old and the new numbers predict them. Take the new ones only if they are better. A week with visitors and open windows then does no harm.
+4. **Keep the numbers inside what is physically possible**, and keep the last good set to return to.
+5. **Watch the error of the predictions.** If it jumps and stays high, something in the home has changed. Look at which number moves when the fit catches up: that is the device to look at.
+6. **Learning changes the numbers, never the limits.** The highest temperature of a floor, the frost protection and the dew point are not for an algorithm to learn.
+
+In our simulations the predictions were useful after three days and improved slowly for about two weeks; after that there was little left to learn. "Better every day" is therefore true for the beginning. Later the gain is that the numbers stay right. When we made a fan coil 40 % weaker in the middle of the simulation, the error jumped, and within two weeks the fit had found the new strength, without being told what had happened.
 
 ### Use them
 
 **What did each device contribute?** Compute the last hours twice, once as they were and once without the device. The difference is its share. Do the same with the sun or the ventilation, and you have a balance of the room: so much from the floor, so much from the sun, so much lost through the air.
+
+The **weight** of a device is its share divided by the sum of the shares of all devices that heat (or cool) at that time. The weights add up to 1, whatever the weather does. Take the mean over a week, and you see which device really carries the room. A weight alone is no praise: a floor with 0.7 may just have been on for longer. Compare the effectiveness for that.
 
 **Which device should do the work?**
 

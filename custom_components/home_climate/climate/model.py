@@ -159,7 +159,8 @@ class Rail:
 
 @dataclasses.dataclass(frozen=True)
 class Settings:
-    """The user's schedule. A group is None when a number or time of it is missing: its rule then does nothing."""
+    """The user's schedule. A group is None when a number or time of it is missing: its rule then starts nothing and
+    ends what it can no longer end in time."""
 
     night_start: datetime.time
     day_start: datetime.time  # also the end of the preheat and the precool
@@ -171,6 +172,7 @@ class Settings:
     floors: FloorSettings | None = None
     water: WaterSettings | None = None
     rail: RailSettings | None = None
+    missing: str | None = None  # what the times and boosts above lack: they mean nothing then, no room is decided
 
 
 @dataclasses.dataclass(frozen=True)

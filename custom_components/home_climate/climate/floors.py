@@ -31,7 +31,10 @@ def _floor(snapshot, name, floor, memory):
     settings = snapshot.settings.floors
     skipped = _skipped(settings, floor)
     if skipped is not None:
-        return None, memory, FloorReport(None, memory.state, memory.rate, None, skipped)
+        # The end of the window is not known: a run of ours is ended now, and taken up again when it is.
+        endless = settings is None and memory.state == HEATING and floor.unit is not None and floor.unit.on
+        command = SetFloor(RULE, name, False) if endless else None
+        return command, memory, FloorReport(None, memory.state, memory.rate, None, skipped)
     in_window = inside(settings.cheap_start, settings.cheap_end, snapshot.now.time())
     if in_window and floor.target is None:
         memory = dataclasses.replace(memory, inside=True)  # what is on now is switched off when the window ends

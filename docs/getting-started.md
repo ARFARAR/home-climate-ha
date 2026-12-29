@@ -368,7 +368,7 @@ floors:
 ```
 
 - The first night the integration assumes that the floor warms by 3 °C per hour. It then learns the rate of your floor, a little with each night.
-- At the end of the window the floor is switched off, **also if you switched it on yourself during the night**. If Home Assistant is down at that moment, or the status is `incomplete`, it stays on until that is over: one more reason for the limit in the thermostat. A floor you switch on later in the day is left alone.
+- At the end of the window the floor is switched off, **also if you switched it on yourself during the night**. If Home Assistant is down at that moment, or the thermostat does not answer, it stays on until that is over: one more reason for the limit in the thermostat. A floor you switch on later in the day is left alone.
 - `target` is the temperature `climate.bathroom_floor` shows. If there is a sensor in the floor itself, name it as `probe`.
 - This rule does not know the season. Turn its switch off in summer.
 
@@ -513,7 +513,7 @@ Look at `sensor.home_climate_status` first. It usually says it.
 |---|---|
 | The status is `not_configured` | the profile is empty, or has no room, floor, water or rail |
 | The status is `shadow`, and nothing happens | the switches are off: step 6 |
-| The status is `incomplete` | nothing was decided. `reason` names the setting that is missing: usually a helper that was renamed, or a boost outside its range. **Every device stays as it is meanwhile, also a floor that is on** |
+| The status is `incomplete` | the schedule is not complete, and no room gets a command. `reason` names the setting that is missing: usually a helper that was renamed, or a boost outside its range. The units keep their last setpoint; floors, water and rail go on |
 | `skipped: unit unreachable` | the unit is `unavailable` in Home Assistant, or does not tell its range. Look at its own integration |
 | `skipped: unit reports no setpoint` | many units show none while they are off or only ventilate. Switch the unit on, in heating |
 | `skipped: pump mode unknown` | the entity of `mode` shows something else than heating or cooling |

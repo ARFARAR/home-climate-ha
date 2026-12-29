@@ -618,7 +618,7 @@ The action `home_climate.episodes` returns them. They are meant for learning how
 
 **used daily**
 
-- **Missing is never zero.** `unavailable`, `unknown` and a text where a number should be are all "not known". A rule that lacks a value does nothing for that room or device, and the status says which value it lacks.
+- **Missing is never zero.** `unavailable`, `unknown` and a text where a number should be are all "not known". A rule that lacks a value starts nothing for that room or device, and the status says which value it lacks. What heats by the clock or up to a limit is ended when that clock or limit is missing: a floor this rule has started, and the rail.
 - **The devices are the truth.** See [section 1](#1-how-a-decision-is-made).
 - **One failure stays one failure.** A device that does not answer costs its own command, not those of the others. If the journal or the forecast fails, the rules go on without it.
 - **No internet, no forecast.** The last forecast counts for six hours, then there is no computed start. The rest works without internet, as long as your devices do.

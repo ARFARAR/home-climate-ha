@@ -24,7 +24,7 @@ ATTR_SINCE = "since"  # its field: only episodes finished at or after this time
 
 STATE_OK = "ok"
 STATE_SHADOW = "shadow"  # no rule is switched on: commands are only shown
-STATE_INCOMPLETE = "incomplete"  # the round decided nothing, the reason is in the attributes
+STATE_INCOMPLETE = "incomplete"  # no room was decided, or nothing at all; the reason is in the attributes
 STATE_NOT_CONFIGURED = "not_configured"  # no profile, or one without a rule: there are no rounds
 NOT_CONFIGURED_REASON = "No room, floor, heat pump or towel rail is described yet: open the options of Home Climate"
 CALL_SECONDS = 30  # a service call that takes longer is given up: the other devices wait for it
