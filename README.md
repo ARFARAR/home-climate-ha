@@ -14,6 +14,15 @@ It depends on no brand and no bus: any `climate` entity that takes a setpoint wi
 >
 > Every rule is off until you switch it on. Watch for a day what it would do, then start with one room. Details: [What works](#what-works). Reports of what works and what does not are [welcome](https://github.com/ARFARAR/home-climate-ha/issues).
 
+## A starting point for your own home
+
+This is not a finished product that knows your home. It is a base to build into your own smart home and to tune there.
+
+- **It has to be trained on your data.** Every room loses heat, catches the sun and answers its heating in its own way. The numbers in the examples are invented; with them the forecast is wrong for you. Take yours from your own history: [by hand from one night](docs/getting-started.md#8-start-the-preheat-by-the-forecast), or [with the tool](docs/getting-started.md#9-let-the-tool-estimate-the-numbers) from a week or more.
+- **The more good sources it has, the better it can predict**, and the better the prediction, the better it can regulate heating and cooling. Good means: a sensor in the right place, that reports often, without gaps. One bad sensor does more harm than a missing one.
+- **What this version uses:** the air sensor of the room, the unit, the hourly weather forecast with clouds, the direction of the windows, an outdoor sensor for the present. The fit is started by you; only the warming rate of the floors is learned automatically.
+- **What it does not use yet:** the opening of valves, fan speeds, ventilation, the water temperature, the inertia of walls and units, the share of each device, and learning that goes on by itself. [The method](docs/method.md#6-every-device-by-itself) describes how to do it. So far it has been tried in simulations only, and it is where this project is going.
+
 **New to this? Start with the [step-by-step guide](docs/getting-started.md).** It leads from the entities you have to the first room under control. This page is the short reference.
 
 **Looking for the method and not for the software?** [How to keep a room at its temperature](docs/method.md): what acts on a room (weather, direction of the windows, sun, heat loss), how to measure it in yours, how to control by it, and how close one can get. It works with any devices. Every formula, with an example you can check, is in [ALGORITHMS.md](ALGORITHMS.md).

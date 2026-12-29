@@ -2,6 +2,8 @@
 
 This page is about the method, not about buttons. It works with any heating, any sensors and any controller that can set a temperature; Home Climate is one implementation of it. Where the integration does something, the page says so. Where it does not yet, it says that too.
 
+**Everything here has to be trained on the data of your own home.** Numbers from another home, also those in the examples, do not fit yours. The more good sources you connect (air, outdoors, sun, water, valves, fans, ventilation), the closer the predictions can get, and with them the control. Take it as a starting point for your own system.
+
 - To install and use the integration: [the step-by-step guide](getting-started.md).
 - The formulas, with examples you can run: [ALGORITHMS.md](../ALGORITHMS.md).
 
