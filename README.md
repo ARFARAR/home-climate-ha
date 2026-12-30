@@ -7,9 +7,10 @@ It depends on no brand and no bus: any `climate` entity that takes a setpoint wi
 [What it takes into account](#what-it-takes-into-account) · [What it needs from you](#what-it-needs-from-you) · [Install and set up](#install-and-set-up) · [Every setting](#every-key) · [Step-by-step guide](docs/getting-started.md) · [The method](docs/method.md)
 
 > [!WARNING]
-> **Early version: some parts have not been used by anybody yet.**
+> **Early version. Most of the key functions have been checked and work; the newest have not been used by anybody yet.**
 >
-> - This release was rearranged for publication. It passes its automatic tests, but has not yet run in a real home; the version before it did, in one flat, for a few nights of one heating season.
+> - **Checked:** the rules for rooms, floors, water and towel rail and the preheat by forecast pass their automatic tests, and in simulation they give the same commands as the version before, apart from some safety fixes.
+> - That version is switched on in one flat since the end of December 2026. How well it holds the temperature there has not been measured yet, and this release itself has not run in a real home.
 > - Cooling has been tried only in tests.
 > - The preheat by forecast needs numbers about your room. With numbers from a single night, an early model missed by about 1 °C six hours ahead.
 > - The model that learns these numbers by itself is new in 0.2 and has seen **simulated rooms only**. It shows what it would do and changes nothing until you allow it.
@@ -74,14 +75,14 @@ The weather, the sun and the learned numbers decide **when the heating for the m
 
 | Rule | What it needs | What it commands | Status |
 |---|---|---|---|
-| `rooms` | a `climate` entity with a setpoint; better with an air sensor | the setpoint, in whole degrees | heating: used daily in one flat. Cooling: simulated only |
-| preheat by forecast, a part of `rooms` | an air sensor, a weather entity with an hourly forecast, four numbers about the room | the beginning of the preheat | used in one flat for a few nights, with estimated numbers |
+| `rooms` | a `climate` entity with a setpoint; better with an air sensor | the setpoint, in whole degrees | heating: tested, switched on in one flat since the end of December 2026. Cooling: simulated only |
+| preheat by forecast, a part of `rooms` | an air sensor, a weather entity with an hourly forecast, four numbers about the room | the beginning of the preheat | tested, switched on in one flat since the end of December 2026 with estimated numbers |
 | preheat by the learned model, a part of `rooms` | the same without the numbers, a unit that tells `hvac_action`, and six days of patience | the beginning of the preheat, only with `learning: control` | simulated only |
-| `floors` | a `climate` entity of a floor thermostat | on, off and the setpoint | used daily in one flat |
-| `water` | a `number` entity that shifts the leaving water of a heat pump | the shift | heating: used daily in one flat. Cooling: simulated only |
-| `rail` | a switched plug, a temperature and humidity sensor on the rail | the plug | used daily in one flat |
+| `floors` | a `climate` entity of a floor thermostat | on, off and the setpoint | tested, switched on in one flat since the end of December 2026 |
+| `water` | a `number` entity that shifts the leaving water of a heat pump | the shift | heating: tested, switched on in one flat since the end of December 2026. Cooling: simulated only |
+| `rail` | a switched plug, a temperature and humidity sensor on the rail | the plug | tested, switched on in one flat since the end of December 2026 |
 
-"Used daily" means: since recently, and in one heating season only.
+"Tested" means by its automatic tests. The version switched on in that flat is the one before this release, and its results have not been measured yet.
 
 What you should know before you choose it:
 

@@ -20,7 +20,7 @@ This guide takes you from "there is an air conditioner in my Home Assistant" to 
 16. [Switch off, go back, remove](#16-switch-off-go-back-remove)
 17. [Words used here](#17-words-used-here)
 
-**This is an early version, and some parts have not been used by anybody yet**: see the [warning in the README](../README.md). If a step does not match what you see, please [tell us](https://github.com/ARFARAR/home-climate-ha/issues).
+**This is an early version. Most of the key functions have been checked, the newest have not been used by anybody yet**: see the [warning in the README](../README.md). If a step does not match what you see, please [tell us](https://github.com/ARFARAR/home-climate-ha/issues).
 
 **The numbers in this guide are examples.** The forecast is only as good as the numbers of *your* rooms, and those come from your own history: steps 8 and 9.
 
