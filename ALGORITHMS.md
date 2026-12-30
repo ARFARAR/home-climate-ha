@@ -4,7 +4,7 @@ What the integration computes, why, with which numbers, and where it is wrong. Y
 
 Every section carries a mark:
 
-- **used daily**: it commands one flat, since recently, in one heating season;
+- **in use**: its tests pass, and the version before this one is switched on in one flat since the end of December 2026; the result there has not been measured yet;
 - **simulated only**: its tests pass, and nobody has lived with it yet;
 - **estimate**: the formula or its numbers are not measured, read the result with doubt.
 
@@ -42,7 +42,7 @@ The examples are Python as you would type it into its console, with the answers 
 
 ## 1. How a decision is made
 
-**used daily**
+**in use**
 
 Every five minutes, and at once when a setting or an air sensor changes, the integration takes one picture of the house, the *snapshot*: what each device reports, the time, your settings. One function takes the snapshot and a small memory and gives back commands, a new memory and a report:
 
@@ -56,7 +56,7 @@ A command is only the **difference** between what a rule wants and what the devi
 
 ## 2. Windows on the clock
 
-**used daily**
+**in use**
 
 A window is `start <= time < end`. It may pass midnight. A window that starts when it ends is empty: that is how a setting you left out has no effect.
 
@@ -72,7 +72,7 @@ Limit: on the two nights a year when the clock changes, a pause or a run that is
 
 ## 3. The target of a room
 
-**used daily** for heating, **simulated only** for cooling
+**in use** for heating, **simulated only** for cooling
 
 Heating:
 
@@ -110,7 +110,7 @@ Limits: setpoints are whole degrees, because that is what many units take. There
 
 ## 4. The air thermostat
 
-**used daily**
+**in use**
 
 Most units regulate by their own thermometer: in the unit under the ceiling, or in a wall panel. It may be a degree or two away from the air you feel. If you give the room an air sensor, the integration decides by that sensor whether the room needs heat, and then *talks the unit into it* with the only thing it commands, a setpoint.
 
@@ -260,7 +260,7 @@ Limits:
 
 ## 7. Predicting a room
 
-**used daily**, with an **estimate** for a model
+**in use**, with an **estimate** for a model
 
 The weather of each step is the forecast hour that covers it, the sun is taken at the middle of the step. During the night the room does not fall freely: its thermostat holds the night setpoint. So after each step
 
@@ -287,7 +287,7 @@ Limit: the thermostat of the model is perfect. It lifts a room that is below its
 
 ## 8. The latest start of a preheat
 
-**used daily**, so far for a few nights only, with an **estimate** for a model
+**in use**, with an **estimate** for a model
 
 The question is: *when, at the latest, must the unit start so that the room is at its day setpoint at day start?*
 
@@ -331,7 +331,7 @@ Limits: heating only. A plan is as good as its model, see [section 11](#11-check
 
 ## 9. Where the sun stands
 
-**used daily**, compared with Home Assistant's own `sun.sun` at one place: within 0.5°
+**in use**, compared with Home Assistant's own `sun.sun` at one place: within 0.5°
 
 The low-precision formulas of the *Astronomical Almanac*. With $n$ the days since noon UTC on 1 January 2000:
 
@@ -418,7 +418,7 @@ What does not depend on the angles, such as the glass and the size of the room, 
 
 ## 11. Checking the model on the past
 
-**used daily**
+**in use**
 
 The integration keeps a trace of the last 48 hours: the room, whether the unit heated, the outdoor air, the clouds. From every quarter of an hour of the trace it predicts 1, 3 and 6 hours ahead, with the heating and the weather that were recorded, and compares with the temperature that was recorded:
 
@@ -448,7 +448,7 @@ Limit: the check uses the weather that came, a plan uses the weather that was fo
 
 ## 12. Heated floors
 
-**used daily**
+**in use**
 
 A floor is slow and often on a cheap tariff at night. It should be warm at the *end* of the cheap window, and not at two in the morning. With the target $T^*$, the floor now $T$ and its rate $r$ in °C per hour:
 
@@ -506,7 +506,7 @@ Limits: the rate does not know about the weather, and the rule does not know the
 
 ## 13. The water of a heat pump
 
-**used daily** for heating; cooling and the alert are **simulated only**
+**in use** for heating; cooling and the alert are **simulated only**
 
 Some heat pumps offer an *offset* of the leaving water: a few degrees more or less than their weather curve asks for. Warmer water at night makes all units of the house stronger and stores heat while electricity is cheap. It also makes a heat pump less efficient. Whether it pays depends on your tariff; the integration does not compute that.
 
@@ -536,7 +536,7 @@ Limits: an alert is not repeated, even if its message was lost. For cooling, col
 
 ## 14. The towel rail
 
-**used daily**
+**in use**
 
 A temperature and humidity sensor lies on the rail, under the towel. A wet towel makes the air around the sensor damp. If it is damper than the rest of the home, the rail heats until it is warm enough, rests, and looks again.
 
@@ -590,7 +590,7 @@ Limits: the safety limit works through Home Assistant, a radio sensor and a plug
 
 ## 15. The journal of episodes
 
-**used daily**: it only records
+**in use**: it only records
 
 An *episode* is one attempt to bring something to its target: a room, a floor. It opens when the value is at least 0.5 °C short of the target, which is more than the thermostat's own hysteresis, and ends as
 
@@ -618,7 +618,7 @@ The action `home_climate.episodes` returns them. They are for you, to see how fa
 
 ## 16. When something is missing
 
-**used daily**
+**in use**
 
 - **Missing is never zero.** `unavailable`, `unknown` and a text where a number should be are all "not known". A rule that lacks a value starts nothing for that room or device, and the status says which value it lacks. What heats by the clock or up to a limit is ended when that clock or limit is missing: a floor this rule has started, and the rail.
 - **The devices are the truth.** See [section 1](#1-how-a-decision-is-made).
